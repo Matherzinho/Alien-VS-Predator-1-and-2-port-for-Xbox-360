@@ -48,15 +48,9 @@ LTRESULT ILTCSBase::WriteToLoadSaveMessageObject(HMESSAGEWRITE hMessage, HOBJECT
 	RETURN_ERROR(2, ILTCSBase::WriteToLoadSaveMessageObject, LT_INVALIDPARAMS);
 }
 
-// Bink e Smacker (videos): sem decodificador no console por enquanto. Init falha, e o jogo segue sem os filmes,
-// como faz no PC quando o binkw32.dll nao carrega.
-BinkVideoMgr::BinkVideoMgr(CClientMgr *pClientMgr) : VideoMgr(pClientMgr) {}
-BinkVideoMgr::~BinkVideoMgr() {}
-LTRESULT BinkVideoMgr::Init() { return LT_ERROR; }
+// Smacker: AvP2 has no .smk; the Bink manager (xbox/bink_xbox.cpp) plays the movies.
 SmackVideoMgr::SmackVideoMgr(CClientMgr *pClientMgr) : VideoMgr(pClientMgr) {}
 SmackVideoMgr::~SmackVideoMgr() {}
 LTRESULT SmackVideoMgr::Init() { return LT_ERROR; }
-LTRESULT BinkVideoMgr::CreateScreenVideo(const char *, uint32, VideoInst *&pVideo) { pVideo = LTNULL; return LT_ERROR; }
-LTRESULT BinkVideoMgr::CreateTextureVideo(const char *, uint32, VideoInst *&pVideo) { pVideo = LTNULL; return LT_ERROR; }
 LTRESULT SmackVideoMgr::CreateScreenVideo(const char *, uint32, VideoInst *&pVideo) { pVideo = LTNULL; return LT_ERROR; }
 LTRESULT SmackVideoMgr::CreateTextureVideo(const char *, uint32, VideoInst *&pVideo) { pVideo = LTNULL; return LT_ERROR; }

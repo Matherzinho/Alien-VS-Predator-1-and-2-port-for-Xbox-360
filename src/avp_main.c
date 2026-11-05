@@ -58,7 +58,7 @@ static bool game_present(const char *const *files)
 	return false;
 }
 
-// ---- Opcoes: avp_opcoes.cfg ao lado do .xex, chave=valor, escolhidas no menu (Y ou Start no jogo) ----
+// ---- Opcoes: avp_options.cfg ao lado do .xex, chave=valor, escolhidas no menu (Y ou Start no jogo) ----
 static const char *const names_language[] = { "Portugu\xc3\xaas", "English", "Espa\xc3\xb1ol" };
 static const char *const names_yes_no[] = { "N\xc3\xa3o", "Sim" };
 static const char *const names_species[] = { "Menu do jogo", "Colonial Marine", "Alien", "Predator" };
@@ -74,23 +74,23 @@ static const char *const names_layout[] = { "Padr\xc3\xa3o (RT Atira / LT Alt)",
 static const char *const names_volume[] = { "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
 
 static const struct { const char *key, *label; int start, count; const char *const *names; } option_info[OPTIONS] = {
-	[O_LANGUAGE]        = { "idioma",            "Idioma",                                 0, LANGS, names_language },
-	[O_SPECIES]         = { "especie_inicial",   "Campanha inicial",                       0, 4,     names_species },
-	[O_DIFFICULTY]      = { "dificuldade",       "Dificuldade",                            0, 5,     names_difficulty },
-	[O_UNLIMITED_SAVES] = { "saves_ilimitados",  "Saves ilimitados (AvP 1)",               1, 2,     names_yes_no },
-	[O_UNLOCK_LEVELS]   = { "desbloquear_fases", "Desbloquear todas as fases",             1, 2,     names_yes_no },
-	[O_TRAINING]        = { "treino",            "Treino: vida e muni\xc3\xa7\xc3\xa3o infinitas", 0, 2, names_yes_no },
-	[O_FILTER]          = { "filtro_imagem",     "Filtro da imagem",                       0, 5,     names_filter },
-	[O_WIDE]            = { "proporcao",         "Propor\xc3\xa7\xc3\xa3o",                0, 2,     names_wide },
+	[O_LANGUAGE]        = { "language",          "Idioma",                                 0, LANGS, names_language },
+	[O_SPECIES]         = { "start_campaign",    "Campanha inicial",                       0, 4,     names_species },
+	[O_DIFFICULTY]      = { "difficulty",        "Dificuldade",                            0, 5,     names_difficulty },
+	[O_UNLIMITED_SAVES] = { "unlimited_saves",   "Saves ilimitados (AvP 1)",               1, 2,     names_yes_no },
+	[O_UNLOCK_LEVELS]   = { "unlock_levels",     "Desbloquear todas as fases",             1, 2,     names_yes_no },
+	[O_TRAINING]        = { "training",          "Treino: vida e muni\xc3\xa7\xc3\xa3o infinitas", 0, 2, names_yes_no },
+	[O_FILTER]          = { "filter",            "Filtro da imagem",                       0, 5,     names_filter },
+	[O_WIDE]            = { "aspect",            "Propor\xc3\xa7\xc3\xa3o",                0, 2,     names_wide },
 	[O_FOV]             = { "fov",               "Campo de vis\xc3\xa3o (FOV)",            2, 5,     names_fov },
-	[O_GAMMA]           = { "brilho",            "Brilho / Gamma",                         0, 4,     names_gamma },
+	[O_GAMMA]           = { "gamma",             "Brilho / Gamma",                         0, 4,     names_gamma },
 	[O_LINES]           = { "scanlines",         "Scanlines",                              0, 5,     names_lines },
 	[O_FPS]             = { "fps",               "Mostrar FPS",                            0, 2,     names_yes_no },
-	[O_SENSITIVITY]     = { "sensibilidade",     "Sensibilidade da mira",                  1, 4,     names_sens },
-	[O_INVERT_Y]        = { "inverter_y",        "Inverter eixo Y",                        0, 2,     names_yes_no },
-	[O_AIM_ASSIST]      = { "mira_assistida",    "Mira assistida (Aim Assist)",            1, 3,     names_aim },
-	[O_LAYOUT]          = { "botoes",            "Esquema de bot\xc3\xb5""es",             0, 3,     names_layout },
-	[O_RUMBLE]          = { "vibracao",          "Vibrar ao levar dano / atirar",          1, 2,     names_yes_no },
+	[O_SENSITIVITY]     = { "sensitivity",       "Sensibilidade da mira",                  1, 4,     names_sens },
+	[O_INVERT_Y]        = { "invert_y",          "Inverter eixo Y",                        0, 2,     names_yes_no },
+	[O_AIM_ASSIST]      = { "aim_assist",        "Mira assistida (Aim Assist)",            1, 3,     names_aim },
+	[O_LAYOUT]          = { "layout",            "Esquema de bot\xc3\xb5""es",             0, 3,     names_layout },
+	[O_RUMBLE]          = { "rumble",            "Vibrar ao levar dano / atirar",          1, 2,     names_yes_no },
 	[O_VOLUME]          = { "volume",            "Volume",                                10, 11,    names_volume },
 };
 
@@ -190,12 +190,6 @@ float avp_option_sensitivity_scale(void)
 	return (idx >= 0 && idx < 4) ? scales[idx] : 1.0f;
 }
 
-static int console_language(void)
-{
-	const uint32_t l = xsdk_system_language();
-	return l == XSDK_LANGUAGE_PORTUGUESE ? LANG_PT : l == XSDK_LANGUAGE_SPANISH ? LANG_ES : LANG_EN;
-}
-
 static void options_defaults(void)
 {
 	const int language = avp_opt[O_LANGUAGE];
@@ -205,9 +199,9 @@ static void options_defaults(void)
 
 static void options_load(void)
 {
-	avp_opt[O_LANGUAGE] = console_language();
+	avp_opt[O_LANGUAGE] = LANG_EN;	// English by default; Portuguese and Spanish are options in the menu
 	options_defaults();
-	FILE *f = fopen("game:\\avp_opcoes.cfg", "rb");
+	FILE *f = fopen("game:\\avp_options.cfg", "rb");
 	if (!f) return;
 	char line[96], key[40];
 	int v;
@@ -221,8 +215,8 @@ static void options_load(void)
 static void options_save(void)
 {
 	if (flag_file("avp_nosave.txt", 0)) return;
-	FILE *f = fopen("game:\\avp_opcoes.cfg", "wb");
-	if (!f) { xsdk_log_write("avp360: avp_opcoes.cfg can't be written"); return; }
+	FILE *f = fopen("game:\\avp_options.cfg", "wb");
+	if (!f) { xsdk_log_write("avp360: avp_options.cfg can't be written"); return; }
 	for (int i = 0; i < OPTIONS; i++) fprintf(f, "%s=%d\n", option_info[i].key, avp_opt[i]);
 	fclose(f);
 }

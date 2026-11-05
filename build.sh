@@ -4,7 +4,7 @@
 #   XSDK_HOME  pasta contendo xsdk/, xsdk-gcc/ e SDL-xenon/ (padrao: $HOME)
 #   WORK       pasta de trabalho (padrao: ./build-work)
 #   JOBS       compilacoes em paralelo (padrao: nproc)
-#   AVP2_SOURCE  a pasta proj do AvP2 Source Code v1.0.9.6 (padrao: ./proj)
+#   AVP2_SOURCE  a pasta proj do AvP2 Source Code v1.0.9.6 original (padrao: ./si_avp2_sourcecode_v1/proj, senao ./proj)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 XSDK_HOME="${XSDK_HOME:-$HOME}"
@@ -39,7 +39,11 @@ cmake --build "$WORK/avp1" -j "$JOBS"
 #    a licenca dele nao deixa redistribuir) + lithshared do NOLF (nolfsrc). Os dois repositorios publicos sao baixados
 #    no commit fixo de patches/*.base; os tres recebem os patches de platform/xbox360/avp2/patches/.
 AVP2="$HERE/platform/xbox360/avp2"
-AVP2_SOURCE="${AVP2_SOURCE:-$HERE/proj}"	# a pasta proj do AvP2 Source (com AVP2/ e LT2/)
+# a pasta proj do AvP2 Source original (com AVP2/ e LT2/); recebe patches/avp2-source.patch
+if [ -z "${AVP2_SOURCE:-}" ]; then
+	if [ -d "$HERE/si_avp2_sourcecode_v1/proj/AVP2" ]; then AVP2_SOURCE="$HERE/si_avp2_sourcecode_v1/proj"
+	else AVP2_SOURCE="$HERE/proj"; fi
+fi
 # O codigo do AvP2 foi escrito no Windows e mistura maiusculas e minusculas nos nomes (Stdafx.cpp / StdAfx.cpp): as
 # arvores precisam ficar num disco sem essa diferenca, como o do Windows visto pelo WSL (/mnt/c/...).
 AVP2_TREES="${AVP2_TREES:-$HERE/build-work}"
@@ -73,10 +77,26 @@ if [ -d "$AVP2_SOURCE/AVP2" ] && [ -d "$AVP2_SOURCE/LT2" ]; then
 	apply_once "$AVP2_TREES/nolf-lithshared" "$AVP2/patches/nolfsrc-lithshared.patch"
 	[ -f "$AVP2/patches/avp2-source.patch" ] && apply_once "$AVP2_TREES/avp2-source" "$AVP2/patches/avp2-source.patch"
 
+	# Music: dmusic (GothicKit's DirectMusic) at a fixed commit + patches/dmusic.patch.
+	fetch "$AVP2/patches/dmusic.base" "$AVP2_TREES/upstream/dmusic"
+	rm -rf "$AVP2_TREES/dmusic"
+	cp -r "$AVP2_TREES/upstream/dmusic" "$AVP2_TREES/dmusic" && rm -rf "$AVP2_TREES/dmusic/.git"
+	apply_once "$AVP2_TREES/dmusic" "$AVP2/patches/dmusic.patch"
+
+	# Movies: a minimal FFmpeg (Bink only) at a fixed tag, built once for the xsdk.
+	read -r FF_URL FF_TAG < "$AVP2/patches/ffmpeg.base"
+	FFMPEG="$WORK/ffmpeg-xsdk"
+	if [ "$(cat "$FFMPEG/.tag" 2>/dev/null)" != "$FF_TAG" ]; then
+		[ -d "$WORK/ffmpeg-src/.git" ] || git clone --quiet --depth 1 --branch "$FF_TAG" "$FF_URL" "$WORK/ffmpeg-src"
+		rm -rf "$WORK/ffmpeg-build" "$FFMPEG"
+		XSDK_HOME="$XSDK_HOME" bash "$AVP2/tools/ffmpeg_xsdk.sh" "$WORK/ffmpeg-src" "$WORK/ffmpeg-build" "$FFMPEG"
+		echo "$FF_TAG" > "$FFMPEG/.tag"
+	fi
+
 	cmake -S "$AVP2" -B "$WORK/avp2" -G Ninja \
 		-DCMAKE_TOOLCHAIN_FILE="$XSDK_HOME/xsdk/cmake/xsdk.cmake" -DCMAKE_BUILD_TYPE=Release \
 		-DAVP2_ENGINE="$AVP2_TREES/avp2-engine" -DAVP2_SOURCE="$AVP2_TREES/avp2-source" \
-		-DNOLF_LITHSHARED="$AVP2_TREES/nolf-lithshared" > /dev/null
+		-DNOLF_LITHSHARED="$AVP2_TREES/nolf-lithshared" -DDMUSIC="$AVP2_TREES/dmusic" -DFFMPEG="$FFMPEG" > /dev/null
 	cmake --build "$WORK/avp2" -j "$JOBS"
 else
 	echo "avp2: sem o codigo-fonte do AvP2 v1.0.9.6 em $AVP2_SOURCE (AVP2/ e LT2/): pulando o avp2.xex"

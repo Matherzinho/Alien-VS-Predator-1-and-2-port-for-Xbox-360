@@ -1,0 +1,4257 @@
+diff -ruN --binary a/AVP2/ClientShellDLL/BaseScaleFX.h b/AVP2/ClientShellDLL/BaseScaleFX.h
+--- a/AVP2/ClientShellDLL/BaseScaleFX.h	2026-11-05 14:38:04.599116200 -0300
++++ b/AVP2/ClientShellDLL/BaseScaleFX.h	2026-11-05 14:38:08.410268200 -0300
+@@ -19,7 +19,7 @@
+ #include "FrameRateMgr.h"
+ #include <string>
+ 
+-extern enum FRState;
++// avp360: "extern enum FRState;" (VC6) removido: FrameRateMgr.h ja define o enum.
+ 
+ enum BSPriority
+ {
+diff -ruN --binary a/AVP2/ClientShellDLL/BodyPropFX.cpp b/AVP2/ClientShellDLL/BodyPropFX.cpp
+--- a/AVP2/ClientShellDLL/BodyPropFX.cpp	2026-11-05 14:38:02.026741300 -0300
++++ b/AVP2/ClientShellDLL/BodyPropFX.cpp	2026-11-05 14:38:08.444522000 -0300
+@@ -569,7 +569,8 @@
+ 		LTRotation rRot;
+ 		g_pLTClient->GetObjectRotation(m_hServerObject, &rRot);
+ 
+-		for(int i=0; i<3; ++i)
++		int i; // avp360: escopo de for do VC6
++		for (i =0; i<3; ++i)
+ 		{
+ 			g_pLTClient->SetObjectPos(m_hFireSystem[i], &vPos);
+ 			g_pLTClient->SetObjectRotation(m_hFireSystem[i], &rRot);
+@@ -859,7 +860,7 @@
+ 
+ 
+ 		// Play a gruesome sound!! Bwah ha ha ha!!
+-		g_pClientSoundMgr->PlaySoundFromPos(ocs.m_Pos, "Sounds\\Weapons\\Alien\\FaceHug\\chestburst.wav", 1000.0f, SOUNDPRIORITY_MISC_HIGH);
++		g_pClientSoundMgr->PlaySoundFromPos(ocs.m_Pos, (char *)"Sounds\\Weapons\\Alien\\FaceHug\\chestburst.wav", 1000.0f, SOUNDPRIORITY_MISC_HIGH);
+ 	}
+ }
+ 
+@@ -955,7 +956,8 @@
+ 		skinDir += mode.c_str();
+ 		skinDir += "\\";
+ 
+-		for (int i = 0; i < MAX_MODEL_TEXTURES; ++i)
++		int i; // avp360: escopo de for do VC6
++		for (i = 0; i < MAX_MODEL_TEXTURES; ++i)
+ 		{
+ 			CString skinName = g_pCharacterButeMgr->GetDefaultSkin(m_cs.nCharacterSet, i, skinDir.GetBuffer());
+ 			SAFE_STRCPY(newSkins.m_SkinNames[i], skinName.GetBuffer()); 
+diff -ruN --binary a/AVP2/ClientShellDLL/CameraMgr.cpp b/AVP2/ClientShellDLL/CameraMgr.cpp
+--- a/AVP2/ClientShellDLL/CameraMgr.cpp	2026-11-05 14:38:03.712125300 -0300
++++ b/AVP2/ClientShellDLL/CameraMgr.cpp	2026-11-05 14:38:08.423653700 -0300
+@@ -1,1228 +1,1228 @@
+-// ----------------------------------------------------------------------- //
+-//
+-// MODULE  : CameraMgr.cpp
+-//
+-// PURPOSE : General client side camera handling class definitions
+-//
+-// CREATED : 3/1/00
+-//
+-// ----------------------------------------------------------------------- //
+-
+-#include "stdafx.h"
+-#include "cameramgr.h"
+-#include "vartrack.h"
+-
+-//*************************************************************************//
+-
+-CameraMgr			*g_pCameraMgr = LTNULL;
+-
+-static VarTrack		g_vtShowCameraStats;
+-
+-static VarTrack		g_vtOrigPosInterpTime;
+-static VarTrack		g_vtOrigPosInterpOffset;
+-
+-static VarTrack		g_vtOrigRotInterpScale;
+-static VarTrack		g_vtOrigRotInterpSmoothScale;
+-
+-static VarTrack		g_vtCameraClipDistance;
+-
+-static void CalcNonClipPos(LTVector & vPos, LTRotation & rRot)
+-{
+-	LTVector vTemp, vU, vR, vF;
+-	g_pLTClient->GetRotationVectors(&rRot, &vU, &vR, &vF);
+-
+-	// Make sure we aren't clipping into walls...
+-
+-    LTFLOAT fClipDistance = g_vtCameraClipDistance.GetFloat();
+-
+-
+-	// Check for walls to the right...
+-
+-	vTemp = (vR * fClipDistance);
+-	vTemp += vPos;
+-
+-	ClientIntersectQuery iQuery;
+-	ClientIntersectInfo  iInfo;
+-
+-	iQuery.m_Flags = INTERSECT_HPOLY | INTERSECT_OBJECTS | IGNORE_NONSOLID;
+-	iQuery.m_From = vPos;
+-	iQuery.m_To   = vTemp;
+-
+-	if (g_pLTClient->IntersectSegment(&iQuery, &iInfo))
+-	{
+-		vTemp = iInfo.m_Point - vPos;
+-        LTFLOAT fDist = (fClipDistance - vTemp.Mag());
+-
+-		vTemp = (vR * -fDist);
+-		vPos += vTemp;
+-	}
+-	else
+-	{
+-	 	// If we didn't adjust for a wall to the right, check walls to the left...
+-
+-		vTemp = (vR * -fClipDistance);
+-		vTemp += vPos;
+-
+-		iQuery.m_From = vPos;
+-		iQuery.m_To = vTemp;
+-
+-		if (g_pLTClient->IntersectSegment(&iQuery, &iInfo))
+-		{
+-			vTemp = iInfo.m_Point - vPos;
+-            LTFLOAT fDist = (fClipDistance - vTemp.Mag());
+-
+-			vTemp = (vR * fDist);
+-			vPos += vTemp;
+-		}
+-	}
+-
+-
+-	// Check for ceilings...
+-
+-	vTemp = vU * fClipDistance;
+-	vTemp += vPos;
+-
+-	iQuery.m_From = vPos;
+-	iQuery.m_To = vTemp;
+-
+-	if (g_pLTClient->IntersectSegment(&iQuery, &iInfo))
+-	{
+-		vTemp = iInfo.m_Point - vPos;
+-        LTFLOAT fDist = (fClipDistance - vTemp.Mag());
+-
+-		vTemp = vU * -fDist;
+-		vPos += vTemp;
+-	}
+-	else
+-	{
+- 		// If we didn't hit any ceilings, check for floors...
+-
+-		vTemp = vU * -fClipDistance;
+-		vTemp += vPos;
+-
+-		iQuery.m_From = vPos;
+-		iQuery.m_To = vTemp;
+-
+-		if (g_pLTClient->IntersectSegment(&iQuery, &iInfo))
+-		{
+-			vTemp = iInfo.m_Point - vPos;
+-            LTFLOAT fDist = (fClipDistance - vTemp.Mag());
+-
+-			vTemp = vU * fDist;
+-			vPos += vTemp;
+-		}
+-	}
+-}
+-
+-//*************************************************************************//
+-
+-CameraMgr::CameraMgr()
+-{
+-	// Set the global pointer
+-	g_pCameraMgr = this;
+-
+-	// Clear out the area of camera pointers
+-	memset(m_pCameras, 0, sizeof(CAMERAINSTANCE*) * CAMERAMGR_MAX_CAMERAS);
+-
+-	// Make sure the default is to allow only one active camera
+-	m_bAllowMultipleActiveCameras = LTFALSE;
+-}
+-
+-//*************************************************************************//
+-
+-CameraMgr::~CameraMgr()
+-{
+-	Term();
+-}
+-
+-//*************************************************************************//
+-
+-LTBOOL CameraMgr::Init()
+-{
+-	// Init the tracked variables
+-	if(!g_vtShowCameraStats.IsInitted())
+-		g_vtShowCameraStats.Init(g_pLTClient, "ShowCameraStats", LTNULL, 0.0f);
+-
+-	if(!g_vtOrigPosInterpTime.IsInitted())
+-		g_vtOrigPosInterpTime.Init(g_pLTClient, "CameraMgrPosInterpTime", LTNULL, 1.0f);
+-	if(!g_vtOrigPosInterpOffset.IsInitted())
+-		g_vtOrigPosInterpOffset.Init(g_pLTClient, "CameraMgrPosInterpOffset", LTNULL, 0.01f);
+-
+-	if(!g_vtOrigRotInterpScale.IsInitted())
+-		g_vtOrigRotInterpScale.Init(g_pLTClient, "CameraMgrRotInterpScale", LTNULL, 5.0f);
+-	if(!g_vtOrigRotInterpSmoothScale.IsInitted())
+-		g_vtOrigRotInterpSmoothScale.Init(g_pLTClient, "CameraMgrRotInterpSmoothScale", LTNULL, 7.5f);
+-
+-	if(!g_vtCameraClipDistance.IsInitted())
+-		g_vtCameraClipDistance.Init(g_pLTClient, "CameraMgrClipDist", NULL, 5.0f);
+-
+-	return LTTRUE;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::Term()
+-{
+-	// Go through the list of cameras and delete all of them
+-	for(HCAMERA hIndex = 0; hIndex < CAMERAMGR_MAX_CAMERAS; hIndex++)
+-		DeleteCamera(hIndex);
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::AllowMultipleActiveCameras(LTBOOL bAllow)
+-{
+-	m_bAllowMultipleActiveCameras = bAllow;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraActive(HCAMERA hCamera, LTBOOL bActive)
+-{
+-	if(m_pCameras[hCamera])
+-	{
+-		// If we're only allowing one active camera, go through and turn them all off
+-		if(!m_bAllowMultipleActiveCameras)
+-		{
+-			for(HCAMERA hIndex = 0; hIndex < CAMERAMGR_MAX_CAMERAS; hIndex++)
+-			{
+-				if(m_pCameras[hIndex])
+-					m_pCameras[hIndex]->bActive = LTFALSE;
+-			}
+-		}
+-
+-		// Now set the one we want to active
+-		m_pCameras[hCamera]->bActive = bActive;
+-	}
+-}
+-
+-//*************************************************************************//
+-
+-LTBOOL CameraMgr::GetCameraActive(HCAMERA hCamera)
+-{
+-	return m_pCameras[hCamera] ? m_pCameras[hCamera]->bActive : LTFALSE;
+-}
+-
+-//*************************************************************************//
+-
+-uint8 CameraMgr::GetActiveCameras(HCAMERA *hCameras, uint8 nMax)
+-{
+-	uint8 nNumActive = 0;
+-
+-	// Go through the list of cameras and find any active ones
+-	for(HCAMERA hIndex = 0; hIndex < CAMERAMGR_MAX_CAMERAS; hIndex++)
+-	{
+-		if(m_pCameras[hIndex])
+-		{
+-			if(m_pCameras[hIndex]->bActive && m_pCameras[hIndex]->hCamera)
+-			{
+-				hCameras[nNumActive] = hIndex;
+-				nNumActive++;
+-			}
+-		}
+-	}
+-
+-	return nNumActive;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::RenderActiveCameras()
+-{
+-	// Go through the list of cameras and render any active ones
+-	for(HCAMERA hIndex = 0; hIndex < CAMERAMGR_MAX_CAMERAS; hIndex++)
+-	{
+-		if(m_pCameras[hIndex])
+-		{
+-			LTBOOL bRender = LTTRUE;
+-
+-			// Call the pre render function if it exists
+-			if(m_pCameras[hIndex]->fpPreRender)
+-				bRender = (*m_pCameras[hIndex]->fpPreRender)(this, hIndex);
+-
+-			// Render the camera if it's active and the object is valid
+-			if(bRender && m_pCameras[hIndex]->bActive && m_pCameras[hIndex]->hCamera)
+-			{
+-				// Set the light scale
+-				g_pLTClient->SetGlobalLightScale(&(m_pCameras[hIndex]->cidFinal.vLightScale));
+-				g_pLTClient->RenderCamera(m_pCameras[hIndex]->hCamera);
+-			}
+-
+-			// Call the post render function if it exists
+-			if(m_pCameras[hIndex]->fpPostRender)
+-				(*m_pCameras[hIndex]->fpPostRender)(this, hIndex);
+-		}
+-	}
+-}
+-
+-//*************************************************************************//
+-
+-HCAMERA CameraMgr::NewCamera(CAMERACREATESTRUCT &camCS)
+-{
+-	// Get an empty spot to add a camera
+-	HCAMERA hSlot = FindOpenCameraSlot();
+-
+-	// Try to allocate space for a new camera
+-	m_pCameras[hSlot] = new CAMERAINSTANCE;
+-	if(!m_pCameras[hSlot])
+-		return CAMERAMGR_INVALID;
+-
+-	// Now try to create a new camera object
+-	ObjectCreateStruct ocs;
+-	INIT_OBJECTCREATESTRUCT(ocs);
+-	ocs.m_ObjectType = OT_CAMERA;
+-	m_pCameras[hSlot]->hCamera = g_pLTClient->CreateObject(&ocs);
+-
+-	// If the camera creation failed... delete the camera instance and return an invalid handle
+-	if(!m_pCameras[hSlot]->hCamera)
+-	{
+-		delete m_pCameras[hSlot];
+-		m_pCameras[hSlot] = LTNULL;
+-		return CAMERAMGR_INVALID;
+-	}
+-
+-	// Otherwise, set all the camera properties
+-	SetCameraFlags(hSlot, camCS.dwFlags);
+-	SetCameraPos(hSlot, camCS.vPos);
+-	SetCameraRotation(hSlot, camCS.rRot);
+-	SetCameraObj(hSlot, camCS.hObj, camCS.szObjSocket);
+-	SetCameraTarget(hSlot, camCS.hTarget, camCS.szTargetSocket);
+-	SetCameraTargetPos(hSlot, camCS.vTargetPos);
+-	SetCameraFOV(hSlot, camCS.fFOVX, camCS.fFOVY);
+-	SetCameraRect(hSlot, camCS.rRect, camCS.bFullScreen);
+-	SetCameraLightAdd(hSlot, camCS.vLightAdd);
+-	SetCameraLightScale(hSlot, camCS.vLightScale);
+-
+-	SetCameraPreRenderFunc(hSlot, camCS.fpPreRender);
+-	SetCameraPostRenderFunc(hSlot, camCS.fpPostRender);
+-
+-
+-	return hSlot;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::DeleteCamera(HCAMERA hCamera)
+-{
+-	if(m_pCameras[hCamera])
+-	{
+-		// Delete the engine camera object it if exists
+-		if(m_pCameras[hCamera]->hCamera)
+-		{
+-			g_pLTClient->DeleteObject(m_pCameras[hCamera]->hCamera);
+-			m_pCameras[hCamera]->hCamera = LTNULL;
+-		}
+-
+-		// Delete any effects that may exist
+-		ClearCameraEffects(hCamera);
+-
+-		// Delete our camera instance structure
+-		delete m_pCameras[hCamera];
+-		m_pCameras[hCamera] = LTNULL;
+-	}
+-}
+-
+-//*************************************************************************//
+-
+-CAMERAEFFECTINSTANCE* CameraMgr::NewCameraEffect(HCAMERA hCamera, CAMERAEFFECTCREATESTRUCT &ceCS)
+-{
+-	// Find the last effect in the current list...
+-	CAMERAEFFECTINSTANCE *pEffect = m_pCameras[hCamera]->pEffectList;
+-	while(pEffect && pEffect->pNext)
+-		pEffect = pEffect->pNext;
+-
+-	// Create a new effect to add in to the list
+-	CAMERAEFFECTINSTANCE *pNewEffect = new CAMERAEFFECTINSTANCE;
+-
+-	if(pNewEffect)
+-	{
+-		pNewEffect->fStartTime = g_pLTClient->GetTime();
+-		pNewEffect->ceCS = ceCS;
+-		pNewEffect->pPrev = LTNULL;
+-		pNewEffect->pNext = LTNULL;
+-	}
+-
+-	// If there weren't any effects in the list so far... add it as the first one
+-	if(!pEffect)
+-	{
+-		m_pCameras[hCamera]->pEffectList = pNewEffect;
+-	}
+-	else
+-	{
+-		// Otherwise, tack it onto the end of the list
+-		pNewEffect->pPrev = pEffect;
+-		pEffect->pNext = pNewEffect;
+-	}
+-
+-	return pNewEffect;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::DeleteCameraEffect(HCAMERA hCamera, CAMERAEFFECTINSTANCE *pEffect)
+-{
+-	// Make sure this is a valid element
+-	if(!pEffect) return;
+-
+-	// If this effect is the top of the list, then move our list pointer to the next element
+-	if(pEffect == m_pCameras[hCamera]->pEffectList)
+-		m_pCameras[hCamera]->pEffectList = pEffect->pNext;
+-
+-	// Remove the effect from the list
+-	if(pEffect->pPrev) pEffect->pPrev->pNext = pEffect->pNext;
+-	if(pEffect->pNext) pEffect->pNext->pPrev = pEffect->pPrev;
+-	pEffect->pPrev = pEffect->pNext = LTNULL;
+-
+-	// Delete the element
+-	delete pEffect;
+-	pEffect = LTNULL;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::ClearCameraEffects(HCAMERA hCamera)
+-{
+-	// Get the first element in the list
+-	CAMERAEFFECTINSTANCE *pEffect = m_pCameras[hCamera]->pEffectList;
+-
+-	// Go through all of them and call the delete function
+-	while(pEffect)
+-	{
+-		DeleteCameraEffect(hCamera, pEffect);
+-		pEffect = m_pCameras[hCamera]->pEffectList;
+-	}
+-}
+-
+-//*************************************************************************//
+-//
+-// FUNCTION:	CameraMgr::GetCameraEffectByID()
+-//
+-// PURPOSE:		Search for an effect element with the specified ID number.
+-//				Pass in LTNULL for pStart to begin at the start of the list, and
+-//				then pass in the pStart again to continue through to the end.
+-//
+-//*************************************************************************//
+-
+-CAMERAEFFECTINSTANCE* CameraMgr::GetCameraEffectByID(HCAMERA hCamera, uint8 nID, CAMERAEFFECTINSTANCE *pStart)
+-{
+-	// Get a pointer to the starting element
+-	CAMERAEFFECTINSTANCE *pEffect = pStart ? pStart : m_pCameras[hCamera]?m_pCameras[hCamera]->pEffectList:LTNULL;
+-
+-	// Go through the remaining elements and see if we find one with a matching ID
+-	while(pEffect)
+-	{
+-		if(pEffect->ceCS.nID == nID)
+-		{
+-			pStart = pEffect->pNext;
+-			break;
+-		}
+-
+-		pEffect = pEffect->pNext;
+-	}
+-
+-	return pEffect;
+-}
+-
+-//*************************************************************************//
+-//
+-// FUNCTION:	CameraMgr::Update()
+-//
+-// PURPOSE:		Go through every camera in the list and update their positions,
+-//				rotations, and special FX
+-//
+-//*************************************************************************//
+-
+-void CameraMgr::Update()
+-{
+-	// Go through the list of cameras and update all of them
+-	for(HCAMERA hIndex = 0; hIndex < CAMERAMGR_MAX_CAMERAS; hIndex++)
+-	{
+-		CAMERAINSTANCE *pCamera = m_pCameras[hIndex];
+-
+-		// If the camera engine object exists... update it
+-		if(pCamera && pCamera->hCamera)
+-		{
+-			// Update the camera position based off the obj
+-			if(pCamera->dwFlags & CAMERA_FLAG_FOLLOW_OBJ_POS)
+-				UpdateToObjPosition(hIndex);
+-
+-			if(pCamera->dwFlags & CAMERA_FLAG_FOLLOW_OBJ_ROT)
+-			{
+-				// Update the camera rotation based off the obj
+-				UpdateToObjRotation(hIndex);
+-			}
+-
+-			if((pCamera->dwFlags & CAMERA_FLAG_FOLLOW_TARGET) || (pCamera->dwFlags & CAMERA_FLAG_FOLLOW_TARGET_POS))
+-			{
+-				// Update the camera rotation based off the target
+-				UpdateToTargetRotation(hIndex);
+-			}
+-
+-			// Copy the original interpolation values into the final set
+-			memcpy(&pCamera->cidFinal, &pCamera->cidOriginal, sizeof(CAMERAINTERPDATA));
+-
+-			// Update any special effects that might be active on this camera
+-			UpdateCameraEffects(hIndex);
+-
+-			// Set all the values of the camera according to the final interpolation values
+-			g_pLTClient->SetObjectPos(pCamera->hCamera, &(pCamera->cidFinal.vPos));
+-			g_pLTClient->SetObjectRotation(pCamera->hCamera, &(pCamera->cidFinal.rRot));
+-			g_pLTClient->SetCameraFOV(pCamera->hCamera, pCamera->cidFinal.fFOVX, pCamera->cidFinal.fFOVY);
+-			g_pLTClient->SetCameraLightAdd(pCamera->hCamera, &(pCamera->cidFinal.vLightAdd));
+-			g_pLTClient->SetCameraRect(pCamera->hCamera,	pCamera->cidFinal.bFullScreen,
+-															pCamera->cidFinal.rRect.left,
+-															pCamera->cidFinal.rRect.top,
+-															pCamera->cidFinal.rRect.right,
+-															pCamera->cidFinal.rRect.bottom);
+-
+-			//--------------------------------------------------------------------------------
+-			// Display camera debug information
+-
+-			if(g_vtShowCameraStats.GetFloat())
+-			{
+-				LTVector vPos, vLightAdd, vLightScale, vR, vU, vF, vEuler;
+-				DRect rRect = pCamera->cidFinal.rRect;
+-				vPos = pCamera->cidFinal.vPos;
+-				vLightAdd = pCamera->cidFinal.vLightAdd;
+-				vLightScale = pCamera->cidFinal.vLightScale;
+-
+-				g_pLTClient->GetMathLT()->GetRotationVectors(pCamera->cidFinal.rRot, vR, vU, vF);
+-				g_pLTClient->GetMathLT()->GetEulerAngles(pCamera->cidFinal.rRot, vEuler);
+-
+-				if(vEuler.x < 0.0f) vEuler.x += MATH_CIRCLE;
+-				if(vEuler.y < 0.0f) vEuler.y += MATH_CIRCLE;
+-				if(vEuler.z < 0.0f) vEuler.z += MATH_CIRCLE;
+-
+-				g_pLTClient->CPrint("Camera #%.2d:  Pos = %.2f %.2f %.2f, Dir = %.2f %.2f %.2f", hIndex, vPos.x, vPos.y, vPos.z, vF.x, vF.y, vF.z);
+-				g_pLTClient->CPrint("             Pitch = %.2f, Yaw %.2f, Roll %.2f", MATH_RADIANS_TO_DEGREES(vEuler.x), MATH_RADIANS_TO_DEGREES(vEuler.y), MATH_RADIANS_TO_DEGREES(vEuler.z));
+-				g_pLTClient->CPrint("             FOV = %.2f x %.2f, LightAdd = %.2f %.2f %.2f", pCamera->cidFinal.fFOVX, pCamera->cidFinal.fFOVY, vLightAdd.x, vLightAdd.y, vLightAdd.z);
+-				g_pLTClient->CPrint("             LightScale = %.2f %.2f %.2f", vLightScale.x, vLightScale.y, vLightScale.z);
+-				g_pLTClient->CPrint("             Rect = %d %d, %d %d, Fullscreen = %s", rRect.left, rRect.top, rRect.right, rRect.bottom, pCamera->cidFinal.bFullScreen ? "TRUE" : "FALSE");
+-			}
+-			//--------------------------------------------------------------------------------
+-		}
+-	}
+-}
+-
+-//*************************************************************************//
+-//
+-// FUNCTION:	CameraMgr::UpdateCameraEffects()
+-//
+-// PURPOSE:		Go through the list of special FX for one camera and update
+-//				final settings based on them
+-//
+-//*************************************************************************//
+-
+-void CameraMgr::UpdateCameraEffects(HCAMERA hCamera)
+-{
+-	// If this camera doesn't have a special effect list, just return
+-	if(!m_pCameras[hCamera]->pEffectList)
+-		return;
+-
+-	// Otherwise loop through the special effect list and handle each of them one by one
+-	MathLT *pMath = g_pLTClient->GetMathLT();
+-	CAMERAINSTANCE *pCamera = m_pCameras[hCamera];
+-	CAMERAEFFECTINSTANCE *pEffect = pCamera->pEffectList;
+-	LTFLOAT fTime = g_pLTClient->GetTime();
+-
+-	while(pEffect)
+-	{
+-		// Check to see if this effect has expired
+-		if(pEffect->ceCS.fTime && (fTime > pEffect->fStartTime + pEffect->ceCS.fTime))
+-		{
+-			CAMERAEFFECTINSTANCE *pExpired = pEffect;
+-			pEffect = pEffect->pNext;
+-			DeleteCameraEffect(hCamera, pExpired);
+-			continue;
+-		}
+-
+-		// Now, see if there's a custom update function
+-		if(pEffect->ceCS.fnCustomUpdate)
+-		{
+-			if(!(*pEffect->ceCS.fnCustomUpdate)(hCamera, pEffect))
+-			{
+-				CAMERAEFFECTINSTANCE *pExpired = pEffect;
+-				pEffect = pEffect->pNext;
+-				DeleteCameraEffect(hCamera, pExpired);
+-				continue;
+-			}
+-		}
+-
+-
+-		// TODO: Otherwise, update the final interpolation data...
+-
+-		// Handle the position offset of the camera
+-		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_POS)
+-		{
+-			pCamera->cidFinal.vPos += pEffect->ceCS.vPos;
+-		}
+-
+-		// Handle the rotation offset of the camera (using euler angles)
+-		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_ROT_V)
+-		{
+-			LTVector vRadianAngles;
+-			LTRotation rOffsetRot;
+-
+-			vRadianAngles.x = MATH_DEGREES_TO_RADIANS(pEffect->ceCS.vRot.x);
+-			vRadianAngles.y = MATH_DEGREES_TO_RADIANS(pEffect->ceCS.vRot.y);
+-			vRadianAngles.z = MATH_DEGREES_TO_RADIANS(pEffect->ceCS.vRot.z);
+-
+-			pMath->SetupEuler(rOffsetRot, vRadianAngles);
+-			pCamera->cidFinal.rRot = pCamera->cidFinal.rRot * rOffsetRot;
+-		}
+-
+-		// Handle the rotation offset of the camera
+-		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_ROT)
+-		{
+-			pCamera->cidFinal.rRot = pCamera->cidFinal.rRot * pEffect->ceCS.rRot;
+-		}
+-
+-		// Handle the X FOV interpolation
+-		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_FOVX)
+-		{
+-			pCamera->cidFinal.fFOVX += pEffect->ceCS.fFOVX;
+-		}
+-
+-		// Handle the Y FOV interpolation
+-		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_FOVY)
+-		{
+-			pCamera->cidFinal.fFOVY += pEffect->ceCS.fFOVY;
+-		}
+-
+-		// Handle the screen rect interpolation
+-		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_RECT)
+-		{
+-			pCamera->cidFinal.bFullScreen = LTFALSE;
+-			pCamera->cidFinal.rRect.left += pEffect->ceCS.rRect.left;
+-			pCamera->cidFinal.rRect.top += pEffect->ceCS.rRect.top;
+-			pCamera->cidFinal.rRect.right += pEffect->ceCS.rRect.right;
+-			pCamera->cidFinal.rRect.bottom += pEffect->ceCS.rRect.bottom;
+-		}
+-
+-		// Handle the light add of the camera
+-		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_LIGHTADD)
+-		{
+-			if(pCamera->cidFinal.vLightAdd.x < pEffect->ceCS.vLightAdd.x)
+-				pCamera->cidFinal.vLightAdd.x = pEffect->ceCS.vLightAdd.x;
+-			if(pCamera->cidFinal.vLightAdd.y < pEffect->ceCS.vLightAdd.y)
+-				pCamera->cidFinal.vLightAdd.y = pEffect->ceCS.vLightAdd.y;
+-			if(pCamera->cidFinal.vLightAdd.z < pEffect->ceCS.vLightAdd.z)
+-				pCamera->cidFinal.vLightAdd.z = pEffect->ceCS.vLightAdd.z;
+-		}
+-
+-		// Handle the light add of the camera
+-		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_LIGHTSCALE)
+-		{
+-			if(pCamera->cidFinal.vLightScale.x > pEffect->ceCS.vLightScale.x)
+-				pCamera->cidFinal.vLightScale.x = pEffect->ceCS.vLightScale.x;
+-			if(pCamera->cidFinal.vLightScale.y > pEffect->ceCS.vLightScale.y)
+-				pCamera->cidFinal.vLightScale.y = pEffect->ceCS.vLightScale.y;
+-			if(pCamera->cidFinal.vLightScale.z > pEffect->ceCS.vLightScale.z)
+-				pCamera->cidFinal.vLightScale.z = pEffect->ceCS.vLightScale.z;
+-		}
+-
+-		// Calculate a non-clipping final position if requested.  
+-		// NOTE: we need to do this here after the final pos/rot have
+-		// be calculated...
+-		if (pEffect->ceCS.dwFlags & CAMERA_FX_USE_NOCLIP)
+-		{
+-			CalcNonClipPos(pCamera->cidFinal.vPos, pCamera->cidFinal.rRot);
+-		}
+-
+-		// Go to the next effect
+-		pEffect = pEffect->pNext;
+-	}
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraFlags(HCAMERA hCamera, uint32 dwFlags)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera])
+-		return;
+-
+-	m_pCameras[hCamera]->dwFlags = dwFlags;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraPos(HCAMERA hCamera, LTVector &vPos)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return;
+-
+-	m_pCameras[hCamera]->cidOriginal.vPos = vPos;
+-	g_pLTClient->SetObjectPos(m_pCameras[hCamera]->hCamera, &vPos);
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraRotation(HCAMERA hCamera, LTRotation &rRot)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return;
+-
+-	m_pCameras[hCamera]->cidOriginal.rRot = rRot;
+-	g_pLTClient->SetObjectRotation(m_pCameras[hCamera]->hCamera, &rRot);
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraObj(HCAMERA hCamera, HOBJECT hObj, char *szSocket)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera])
+-		return;
+-
+-	m_pCameras[hCamera]->cidOriginal.hObj = hObj;
+-
+-	if(szSocket)
+-		strncpy(m_pCameras[hCamera]->cidOriginal.szObjSocket, szSocket, CAMERAMGR_MAX_SOCKET_NAME);
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraTarget(HCAMERA hCamera, HOBJECT hTarget, char *szSocket)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera])
+-		return;
+-
+-	m_pCameras[hCamera]->cidOriginal.hTarget = hTarget;
+-
+-	if(szSocket)
+-		strncpy(m_pCameras[hCamera]->cidOriginal.szTargetSocket, szSocket, CAMERAMGR_MAX_SOCKET_NAME);
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraTargetPos(HCAMERA hCamera, LTVector &vPos)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera])
+-		return;
+-
+-	m_pCameras[hCamera]->cidOriginal.vTargetPos = vPos;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraFOV(HCAMERA hCamera, LTFLOAT fFOVX, LTFLOAT fFOVY, LTBOOL bDegrees)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return;
+-
+-	if(bDegrees)
+-	{
+-		fFOVX = MATH_DEGREES_TO_RADIANS(fFOVX);
+-		fFOVY = MATH_DEGREES_TO_RADIANS(fFOVY);
+-	}
+-
+-	m_pCameras[hCamera]->cidOriginal.fFOVX = fFOVX;
+-	m_pCameras[hCamera]->cidOriginal.fFOVY = fFOVY;
+-	g_pLTClient->SetCameraFOV(m_pCameras[hCamera]->hCamera, fFOVX, fFOVY);
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraRect(HCAMERA hCamera, LTRect &rect, LTBOOL bFullScreen)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return;
+-
+-	m_pCameras[hCamera]->cidOriginal.bFullScreen = bFullScreen;
+-
+-	if(bFullScreen)
+-	{
+-		HSURFACE hScreen = g_pLTClient->GetScreenSurface();
+-		uint32 nWidth, nHeight;
+-
+-		g_pLTClient->GetSurfaceDims(hScreen, &nWidth, &nHeight);
+-		m_pCameras[hCamera]->cidOriginal.rRect.Init(0, 0, nWidth, nHeight);
+-	}
+-	else
+-	{
+-		m_pCameras[hCamera]->cidOriginal.rRect = rect;
+-	}
+-
+-	g_pLTClient->SetCameraRect(m_pCameras[hCamera]->hCamera, bFullScreen, rect.left, rect.top, rect.right, rect.bottom);
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraLightAdd(HCAMERA hCamera, LTVector &vLightAdd)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return;
+-
+-	m_pCameras[hCamera]->cidOriginal.vLightAdd = vLightAdd;
+-	g_pLTClient->SetCameraLightAdd(m_pCameras[hCamera]->hCamera, &vLightAdd);
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraLightScale(HCAMERA hCamera, LTVector &vLightScale)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return;
+-
+-	m_pCameras[hCamera]->cidOriginal.vLightScale = vLightScale;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraPreRenderFunc(HCAMERA hCamera, LTBOOL (*fp)(CameraMgr *pMgr, HCAMERA hCamera))
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return;
+-
+-	m_pCameras[hCamera]->fpPreRender = fp;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::SetCameraPostRenderFunc(HCAMERA hCamera, void (*fp)(CameraMgr *pMgr, HCAMERA hCamera))
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return;
+-
+-	m_pCameras[hCamera]->fpPostRender = fp;
+-}
+-
+-//*************************************************************************//
+-
+-CAMERAINSTANCE* CameraMgr::GetCamera(HCAMERA hCamera)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera])
+-		return LTNULL;
+-
+-	return m_pCameras[hCamera];
+-}
+-
+-//*************************************************************************//
+-
+-uint32 CameraMgr::GetCameraFlags(HCAMERA hCamera)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera])
+-		return 0;
+-
+-	return m_pCameras[hCamera]->dwFlags;
+-}
+-
+-//*************************************************************************//
+-
+-HOBJECT CameraMgr::GetCameraObject(HCAMERA hCamera)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return LTNULL;
+-
+-	return m_pCameras[hCamera]->hCamera;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::GetCameraPos(HCAMERA hCamera, LTVector &vPos, LTBOOL bFX)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return;
+-
+-	if(bFX)
+-		vPos = m_pCameras[hCamera]->cidFinal.vPos;
+-//		g_pLTClient->GetObjectPos(m_pCameras[hCamera]->hCamera, &vPos);
+-	else
+-		vPos = m_pCameras[hCamera]->cidOriginal.vPos;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::GetCameraRotation(HCAMERA hCamera, LTRotation &rRot, LTBOOL bFX)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return;
+-
+-	if(bFX)
+-		rRot = m_pCameras[hCamera]->cidFinal.rRot;
+-//		g_pLTClient->GetObjectRotation(m_pCameras[hCamera]->hCamera, &rRot);
+-	else
+-		rRot = m_pCameras[hCamera]->cidOriginal.rRot;
+-}
+-
+-//*************************************************************************//
+-
+-HOBJECT CameraMgr::GetCameraObj(HCAMERA hCamera, char *szSocket, LTBOOL bFX)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera])
+-		return LTNULL;
+-
+-	if(bFX)
+-	{
+-		if(szSocket) strncpy(szSocket, m_pCameras[hCamera]->cidFinal.szObjSocket, CAMERAMGR_MAX_SOCKET_NAME);
+-		return m_pCameras[hCamera]->cidFinal.hObj;
+-	}
+-	else
+-	{
+-		if(szSocket) strncpy(szSocket, m_pCameras[hCamera]->cidOriginal.szObjSocket, CAMERAMGR_MAX_SOCKET_NAME);
+-		return m_pCameras[hCamera]->cidOriginal.hObj;
+-	}
+-}
+-
+-//*************************************************************************//
+-
+-HOBJECT CameraMgr::GetCameraTarget(HCAMERA hCamera, char *szSocket, LTBOOL bFX)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera])
+-		return LTNULL;
+-
+-	if(bFX)
+-	{
+-		if(szSocket) strncpy(szSocket, m_pCameras[hCamera]->cidFinal.szTargetSocket, CAMERAMGR_MAX_SOCKET_NAME);
+-		return m_pCameras[hCamera]->cidFinal.hTarget;
+-	}
+-	else
+-	{
+-		if(szSocket) strncpy(szSocket, m_pCameras[hCamera]->cidOriginal.szTargetSocket, CAMERAMGR_MAX_SOCKET_NAME);
+-		return m_pCameras[hCamera]->cidOriginal.hTarget;
+-	}
+-
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::GetCameraTargetPos(HCAMERA hCamera, LTVector &vPos, LTBOOL bFX)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera])
+-		return;
+-
+-	if(bFX)
+-		vPos = m_pCameras[hCamera]->cidFinal.vTargetPos;
+-	else
+-		vPos = m_pCameras[hCamera]->cidOriginal.vTargetPos;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::GetCameraFOV(HCAMERA hCamera, LTFLOAT &fFOVX, LTFLOAT &fFOVY, LTBOOL bFX)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return;
+-
+-	if(bFX)
+-	{
+-		fFOVX = MATH_RADIANS_TO_DEGREES(m_pCameras[hCamera]->cidFinal.fFOVX);
+-		fFOVY = MATH_RADIANS_TO_DEGREES(m_pCameras[hCamera]->cidFinal.fFOVY);
+-//		g_pLTClient->GetCameraFOV(m_pCameras[hCamera]->hCamera, &fFOVX, &fFOVY);
+-	}
+-	else
+-	{
+-		fFOVX = MATH_RADIANS_TO_DEGREES(m_pCameras[hCamera]->cidOriginal.fFOVX);
+-		fFOVY = MATH_RADIANS_TO_DEGREES(m_pCameras[hCamera]->cidOriginal.fFOVY);
+-	}
+-}
+-
+-//*************************************************************************//
+-
+-LTBOOL CameraMgr::GetCameraRect(HCAMERA hCamera, LTRect &rect, LTBOOL bFX)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return LTFALSE;
+-
+-	LTBOOL bFullScreen;
+-
+-	if(bFX)
+-	{
+-		bFullScreen = m_pCameras[hCamera]->cidFinal.bFullScreen;
+-		rect = m_pCameras[hCamera]->cidFinal.rRect;
+-//		g_pLTClient->GetCameraRect(m_pCameras[hCamera]->hCamera, &bFullScreen, &rect.left, &rect.top, &rect.right, &rect.bottom);
+-	}
+-	else
+-	{
+-		bFullScreen = m_pCameras[hCamera]->cidOriginal.bFullScreen;
+-		rect = m_pCameras[hCamera]->cidOriginal.rRect;
+-	}
+-
+-	return bFullScreen;
+-}
+-
+-//*************************************************************************//
+-
+-LTBOOL CameraMgr::GetCameraLightAdd(HCAMERA hCamera, LTVector &vLightAdd, LTBOOL bFX)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return LTFALSE;
+-
+-	if(bFX)
+-		vLightAdd = m_pCameras[hCamera]->cidFinal.vLightAdd;
+-	else
+-		vLightAdd = m_pCameras[hCamera]->cidOriginal.vLightAdd;
+-
+-	return (vLightAdd.x || vLightAdd.y || vLightAdd.z);
+-}
+-
+-//*************************************************************************//
+-
+-LTBOOL CameraMgr::GetCameraLightScale(HCAMERA hCamera, LTVector &vLightScale, LTBOOL bFX)
+-{
+-	// Make sure this camera exists
+-	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
+-		return LTFALSE;
+-
+-	if(bFX)
+-		vLightScale = m_pCameras[hCamera]->cidFinal.vLightScale;
+-	else
+-		vLightScale = m_pCameras[hCamera]->cidOriginal.vLightScale;
+-
+-	return (vLightScale.x || vLightScale.y || vLightScale.z);
+-}
+-
+-//*************************************************************************//
+-
+-HCAMERA CameraMgr::FindOpenCameraSlot()
+-{
+-	// Loop through the list of cameras looking for the first available slot
+-	for(HCAMERA hIndex = 0; hIndex < CAMERAMGR_MAX_CAMERAS; hIndex++)
+-	{
+-		if(!m_pCameras[hIndex])
+-			return hIndex;
+-	}
+-
+-	// Otherwise, return an invalid index
+-	return CAMERAMGR_INVALID;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::UpdateToObjPosition(HCAMERA hCamera)
+-{
+-	// Get the camera instance we're working with...
+-	CAMERAINSTANCE *pCamera = m_pCameras[hCamera];
+-
+-	// If the obj doesn't exist... get us out of here
+-	if(!pCamera->cidOriginal.hObj)
+-		return;
+-
+-	// Get the model interface
+-	ModelLT *pModel = g_pLTClient->GetModelLT();
+-	HMODELSOCKET hSocket;
+-	LTVector vPos;
+-
+-	// If the socket does exist... use it's position
+-	if( (pCamera->dwFlags & CAMERA_FLAG_FOLLOW_OBJ_SOCKET_POS) && (pCamera->cidOriginal.szObjSocket[0] != '\0') &&
+-		(pModel->GetSocket(pCamera->cidOriginal.hObj, pCamera->cidOriginal.szObjSocket, hSocket) == LT_OK))
+-	{
+-		LTransform trans;
+-		pModel->GetSocketTransform(pCamera->cidOriginal.hObj, hSocket, trans, LTTRUE);
+-		vPos = trans.m_Pos;
+-	}
+-	else
+-	{
+-		// Otherwise, get the position of the obj
+-		g_pLTClient->GetObjectPos(pCamera->cidOriginal.hObj, &vPos);
+-	}
+-
+-	// -------------------------------------------------------------------------- //
+-	// If the interpolation flags are on... smooth out the position of the camera
+-	if(pCamera->dwFlags & CAMERA_FLAG_INTERP_POS_ALL)
+-	{
+-		// Get the direction and rotation vectors
+-		LTVector vR, vU, vF;
+-		LTFLOAT fDot = 0.0f;
+-		LTFLOAT fOffset = g_vtOrigPosInterpOffset.GetFloat();
+-		LTFLOAT fTime = g_pLTClient->GetTime();
+-		LTVector vDist = vPos - pCamera->cidOriginal.vPos;
+-		g_pLTClient->GetMathLT()->GetRotationVectors(pCamera->cidOriginal.rRot, vR, vU, vF);
+-
+-		if(pCamera->dwFlags & CAMERA_FLAG_INTERP_POS_RIGHT)
+-		{
+-			// Make sure the offset is great enough to do the interpolation
+-			fDot = vDist.Dot(vR);
+-
+-			if(fDot >= fOffset || fDot <= -fOffset)
+-			{
+-				LTFLOAT fInterpScale = (fTime - pCamera->ceid.fPosR_ST) / g_vtOrigPosInterpTime.GetFloat();
+-				if(fInterpScale > 1.0f) fInterpScale = 1.0f;
+-				vPos -= (vR * fDot * (1.0f - fInterpScale));
+-			}
+-			else
+-			{
+-				pCamera->ceid.fPosR_ST = fTime;
+-			}
+-		}
+-
+-		if(pCamera->dwFlags & CAMERA_FLAG_INTERP_POS_UP)
+-		{
+-			// Make sure the offset is great enough to do the interpolation
+-			fDot = vDist.Dot(vU);
+-
+-			if(fDot >= fOffset || fDot <= -fOffset)
+-			{
+-				LTFLOAT fInterpScale = (fTime - pCamera->ceid.fPosU_ST) / g_vtOrigPosInterpTime.GetFloat();
+-				if(fInterpScale > 1.0f) fInterpScale = 1.0f;
+-				vPos -= (vU * fDot * (1.0f - fInterpScale));
+-			}
+-			else
+-			{
+-				pCamera->ceid.fPosU_ST = fTime;
+-			}
+-		}
+-
+-		if(pCamera->dwFlags & CAMERA_FLAG_INTERP_POS_FORWARD)
+-		{
+-			// Make sure the offset is great enough to do the interpolation
+-			fDot = vDist.Dot(vF);
+-
+-			if(fDot >= fOffset || fDot <= -fOffset)
+-			{
+-				LTFLOAT fInterpScale = (fTime - pCamera->ceid.fPosF_ST) / g_vtOrigPosInterpTime.GetFloat();
+-				if(fInterpScale > 1.0f) fInterpScale = 1.0f;
+-				vPos -= (vF * fDot * (1.0f - fInterpScale));
+-			}
+-			else
+-			{
+-				pCamera->ceid.fPosF_ST = fTime;
+-			}
+-		}
+-	}
+-	// -------------------------------------------------------------------------- //
+-
+-	// Set the camera object to the new location
+-	pCamera->cidOriginal.vPos = vPos;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::UpdateToObjRotation(HCAMERA hCamera)
+-{
+-	// Get the camera instance we're working with...
+-	CAMERAINSTANCE *pCamera = m_pCameras[hCamera];
+-
+-	// If the obj doesn't exist... get us out of here
+-	if(!pCamera->cidOriginal.hObj)
+-		return;
+-
+-	// Get the model interface
+-	ModelLT *pModel = g_pLTClient->GetModelLT();
+-	HMODELSOCKET hSocket;
+-	LTRotation rRot;
+-	rRot.Init();
+-
+-	// If the socket does exist... use it's rotation
+-	if( (pCamera->dwFlags & CAMERA_FLAG_FOLLOW_OBJ_SOCKET_ROT) && (pCamera->cidOriginal.szObjSocket[0] != '\0') &&
+-		(pModel->GetSocket(pCamera->cidOriginal.hObj, pCamera->cidOriginal.szObjSocket, hSocket) == LT_OK))
+-	{
+-		LTransform trans;
+-		pModel->GetSocketTransform(pCamera->cidOriginal.hObj, hSocket, trans, LTTRUE);
+-		rRot = trans.m_Rot;
+-	}
+-	else
+-	{
+-		// Otherwise, get the rotation of the obj
+-		g_pLTClient->GetObjectRotation(pCamera->cidOriginal.hObj, &rRot);
+-	}
+-
+-	// -------------------------------------------------------------------------- //
+-	// If the interpolation flags are on... smooth out the position of the camera
+-	if(pCamera->dwFlags & CAMERA_FLAG_INTERP_ROT)
+-	{
+-		LTVector vR, vF;
+-		LTVector vU1, vU2;
+-
+-		g_pLTClient->GetMathLT()->GetRotationVectors(pCamera->cidOriginal.rRot, vR, vU1, vF);
+-		g_pLTClient->GetMathLT()->GetRotationVectors(rRot, vR, vU2, vF);
+-
+-		if(vU1.Dot(vU2) < 0.999f)  // Interpolate during an up vector change
+-		{
+-			LTFLOAT fTime = g_pLTClient->GetFrameTime() * g_vtOrigRotInterpScale.GetFloat();
+-			pCamera->ceid.fRot_ST = 0.0f;
+-
+-			LTRotation rDest;
+-			g_pLTClient->GetMathLT()->InterpolateRotation(rDest, pCamera->cidOriginal.rRot, rRot, fTime);
+-			rRot = rDest;
+-		}
+-		else if(pCamera->ceid.fRot_ST < 1.0f)  // Smooth out the rotation after an up vector change
+-		{
+-			LTFLOAT fTime = g_pLTClient->GetFrameTime() * g_vtOrigRotInterpSmoothScale.GetFloat();
+-			pCamera->ceid.fRot_ST += fTime;
+-
+-			if(pCamera->ceid.fRot_ST > 1.0f)
+-				pCamera->ceid.fRot_ST = 1.0f;
+-
+-			LTRotation rDest;
+-			g_pLTClient->GetMathLT()->InterpolateRotation(rDest, pCamera->cidOriginal.rRot, rRot, pCamera->ceid.fRot_ST);
+-			rRot = rDest;
+-		}
+-	}
+-	// -------------------------------------------------------------------------- //
+-
+-	// Set the camera object to the new location
+-	pCamera->cidOriginal.rRot = rRot;
+-}
+-
+-//*************************************************************************//
+-
+-void CameraMgr::UpdateToTargetRotation(HCAMERA hCamera)
+-{
+-	// Get the camera instance we're working with...
+-	CAMERAINSTANCE *pCamera = m_pCameras[hCamera];
+-
+-
+-	// Store the position to look at all the time
+-	LTVector vPos;
+-
+-
+-	// The TARGET_POS flag overrides the other flags
+-	if(pCamera->dwFlags & CAMERA_FLAG_FOLLOW_TARGET_POS)
+-	{
+-		vPos = pCamera->cidOriginal.vTargetPos;
+-	}
+-	else
+-	{
+-		// Get the model interface
+-		ModelLT *pModel = g_pLTClient->GetModelLT();
+-		HMODELSOCKET hSocket;
+-
+-		// If the socket does exist... use it's position
+-		if( (pCamera->dwFlags & CAMERA_FLAG_FOLLOW_TARGET_SOCKET) && (pCamera->cidOriginal.szTargetSocket[0] != '\0') &&
+-			(pModel->GetSocket(pCamera->cidOriginal.hTarget, pCamera->cidOriginal.szTargetSocket, hSocket) == LT_OK))
+-		{
+-			LTransform trans;
+-			pModel->GetSocketTransform(pCamera->cidOriginal.hTarget, hSocket, trans, LTTRUE);
+-			vPos = trans.m_Pos;
+-		}
+-		else
+-		{
+-			// Otherwise, get the position of the obj
+-			g_pLTClient->GetObjectPos(pCamera->cidOriginal.hTarget, &vPos);
+-		}
+-	}
+-
+-
+-	// Get the rotation vectors
+-	LTVector vR, vU, vF;
+-	g_pMathLT->GetRotationVectors(pCamera->cidOriginal.rRot, vR, vU, vF);
+-
+-	// Figure out a new direction to be facing
+-	LTVector vDir = vPos - pCamera->cidOriginal.vPos;
+-
+-	// Now align us to the new facing
+-	g_pMathLT->AlignRotation(pCamera->cidOriginal.rRot, vDir, vU);
+-}
++// ----------------------------------------------------------------------- //
++//
++// MODULE  : CameraMgr.cpp
++//
++// PURPOSE : General client side camera handling class definitions
++//
++// CREATED : 3/1/00
++//
++// ----------------------------------------------------------------------- //
++
++#include "stdafx.h"
++#include "cameramgr.h"
++#include "vartrack.h"
++
++//*************************************************************************//
++
++CameraMgr			*g_pCameraMgr = LTNULL;
++
++static VarTrack		g_vtShowCameraStats;
++
++static VarTrack		g_vtOrigPosInterpTime;
++static VarTrack		g_vtOrigPosInterpOffset;
++
++static VarTrack		g_vtOrigRotInterpScale;
++static VarTrack		g_vtOrigRotInterpSmoothScale;
++
++static VarTrack		g_vtCameraClipDistance;
++
++static void CalcNonClipPos(LTVector & vPos, LTRotation & rRot)
++{
++	LTVector vTemp, vU, vR, vF;
++	g_pLTClient->GetRotationVectors(&rRot, &vU, &vR, &vF);
++
++	// Make sure we aren't clipping into walls...
++
++    LTFLOAT fClipDistance = g_vtCameraClipDistance.GetFloat();
++
++
++	// Check for walls to the right...
++
++	vTemp = (vR * fClipDistance);
++	vTemp += vPos;
++
++	ClientIntersectQuery iQuery;
++	ClientIntersectInfo  iInfo;
++
++	iQuery.m_Flags = INTERSECT_HPOLY | INTERSECT_OBJECTS | IGNORE_NONSOLID;
++	iQuery.m_From = vPos;
++	iQuery.m_To   = vTemp;
++
++	if (g_pLTClient->IntersectSegment(&iQuery, &iInfo))
++	{
++		vTemp = iInfo.m_Point - vPos;
++        LTFLOAT fDist = (fClipDistance - vTemp.Mag());
++
++		vTemp = (vR * -fDist);
++		vPos += vTemp;
++	}
++	else
++	{
++	 	// If we didn't adjust for a wall to the right, check walls to the left...
++
++		vTemp = (vR * -fClipDistance);
++		vTemp += vPos;
++
++		iQuery.m_From = vPos;
++		iQuery.m_To = vTemp;
++
++		if (g_pLTClient->IntersectSegment(&iQuery, &iInfo))
++		{
++			vTemp = iInfo.m_Point - vPos;
++            LTFLOAT fDist = (fClipDistance - vTemp.Mag());
++
++			vTemp = (vR * fDist);
++			vPos += vTemp;
++		}
++	}
++
++
++	// Check for ceilings...
++
++	vTemp = vU * fClipDistance;
++	vTemp += vPos;
++
++	iQuery.m_From = vPos;
++	iQuery.m_To = vTemp;
++
++	if (g_pLTClient->IntersectSegment(&iQuery, &iInfo))
++	{
++		vTemp = iInfo.m_Point - vPos;
++        LTFLOAT fDist = (fClipDistance - vTemp.Mag());
++
++		vTemp = vU * -fDist;
++		vPos += vTemp;
++	}
++	else
++	{
++ 		// If we didn't hit any ceilings, check for floors...
++
++		vTemp = vU * -fClipDistance;
++		vTemp += vPos;
++
++		iQuery.m_From = vPos;
++		iQuery.m_To = vTemp;
++
++		if (g_pLTClient->IntersectSegment(&iQuery, &iInfo))
++		{
++			vTemp = iInfo.m_Point - vPos;
++            LTFLOAT fDist = (fClipDistance - vTemp.Mag());
++
++			vTemp = vU * fDist;
++			vPos += vTemp;
++		}
++	}
++}
++
++//*************************************************************************//
++
++CameraMgr::CameraMgr()
++{
++	// Set the global pointer
++	g_pCameraMgr = this;
++
++	// Clear out the area of camera pointers
++	memset(m_pCameras, 0, sizeof(CAMERAINSTANCE*) * CAMERAMGR_MAX_CAMERAS);
++
++	// Make sure the default is to allow only one active camera
++	m_bAllowMultipleActiveCameras = LTFALSE;
++}
++
++//*************************************************************************//
++
++CameraMgr::~CameraMgr()
++{
++	Term();
++}
++
++//*************************************************************************//
++
++LTBOOL CameraMgr::Init()
++{
++	// Init the tracked variables
++	if(!g_vtShowCameraStats.IsInitted())
++		g_vtShowCameraStats.Init(g_pLTClient, "ShowCameraStats", LTNULL, 0.0f);
++
++	if(!g_vtOrigPosInterpTime.IsInitted())
++		g_vtOrigPosInterpTime.Init(g_pLTClient, "CameraMgrPosInterpTime", LTNULL, 1.0f);
++	if(!g_vtOrigPosInterpOffset.IsInitted())
++		g_vtOrigPosInterpOffset.Init(g_pLTClient, "CameraMgrPosInterpOffset", LTNULL, 0.01f);
++
++	if(!g_vtOrigRotInterpScale.IsInitted())
++		g_vtOrigRotInterpScale.Init(g_pLTClient, "CameraMgrRotInterpScale", LTNULL, 5.0f);
++	if(!g_vtOrigRotInterpSmoothScale.IsInitted())
++		g_vtOrigRotInterpSmoothScale.Init(g_pLTClient, "CameraMgrRotInterpSmoothScale", LTNULL, 7.5f);
++
++	if(!g_vtCameraClipDistance.IsInitted())
++		g_vtCameraClipDistance.Init(g_pLTClient, "CameraMgrClipDist", NULL, 5.0f);
++
++	return LTTRUE;
++}
++
++//*************************************************************************//
++
++void CameraMgr::Term()
++{
++	// Go through the list of cameras and delete all of them
++	for(HCAMERA hIndex = 0; hIndex < CAMERAMGR_MAX_CAMERAS; hIndex++)
++		DeleteCamera(hIndex);
++}
++
++//*************************************************************************//
++
++void CameraMgr::AllowMultipleActiveCameras(LTBOOL bAllow)
++{
++	m_bAllowMultipleActiveCameras = bAllow;
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraActive(HCAMERA hCamera, LTBOOL bActive)
++{
++	if(m_pCameras[hCamera])
++	{
++		// If we're only allowing one active camera, go through and turn them all off
++		if(!m_bAllowMultipleActiveCameras)
++		{
++			for(HCAMERA hIndex = 0; hIndex < CAMERAMGR_MAX_CAMERAS; hIndex++)
++			{
++				if(m_pCameras[hIndex])
++					m_pCameras[hIndex]->bActive = LTFALSE;
++			}
++		}
++
++		// Now set the one we want to active
++		m_pCameras[hCamera]->bActive = bActive;
++	}
++}
++
++//*************************************************************************//
++
++LTBOOL CameraMgr::GetCameraActive(HCAMERA hCamera)
++{
++	return m_pCameras[hCamera] ? m_pCameras[hCamera]->bActive : LTFALSE;
++}
++
++//*************************************************************************//
++
++uint8 CameraMgr::GetActiveCameras(HCAMERA *hCameras, uint8 nMax)
++{
++	uint8 nNumActive = 0;
++
++	// Go through the list of cameras and find any active ones
++	for(HCAMERA hIndex = 0; hIndex < CAMERAMGR_MAX_CAMERAS; hIndex++)
++	{
++		if(m_pCameras[hIndex])
++		{
++			if(m_pCameras[hIndex]->bActive && m_pCameras[hIndex]->hCamera)
++			{
++				hCameras[nNumActive] = hIndex;
++				nNumActive++;
++			}
++		}
++	}
++
++	return nNumActive;
++}
++
++//*************************************************************************//
++
++void CameraMgr::RenderActiveCameras()
++{
++	// Go through the list of cameras and render any active ones
++	for(HCAMERA hIndex = 0; hIndex < CAMERAMGR_MAX_CAMERAS; hIndex++)
++	{
++		if(m_pCameras[hIndex])
++		{
++			LTBOOL bRender = LTTRUE;
++
++			// Call the pre render function if it exists
++			if(m_pCameras[hIndex]->fpPreRender)
++				bRender = (*m_pCameras[hIndex]->fpPreRender)(this, hIndex);
++
++			// Render the camera if it's active and the object is valid
++			if(bRender && m_pCameras[hIndex]->bActive && m_pCameras[hIndex]->hCamera)
++			{
++				// Set the light scale
++				g_pLTClient->SetGlobalLightScale(&(m_pCameras[hIndex]->cidFinal.vLightScale));
++				g_pLTClient->RenderCamera(m_pCameras[hIndex]->hCamera);
++			}
++
++			// Call the post render function if it exists
++			if(m_pCameras[hIndex]->fpPostRender)
++				(*m_pCameras[hIndex]->fpPostRender)(this, hIndex);
++		}
++	}
++}
++
++//*************************************************************************//
++
++HCAMERA CameraMgr::NewCamera(CAMERACREATESTRUCT &camCS)
++{
++	// Get an empty spot to add a camera
++	HCAMERA hSlot = FindOpenCameraSlot();
++
++	// Try to allocate space for a new camera
++	m_pCameras[hSlot] = new CAMERAINSTANCE;
++	if(!m_pCameras[hSlot])
++		return CAMERAMGR_INVALID;
++
++	// Now try to create a new camera object
++	ObjectCreateStruct ocs;
++	INIT_OBJECTCREATESTRUCT(ocs);
++	ocs.m_ObjectType = OT_CAMERA;
++	m_pCameras[hSlot]->hCamera = g_pLTClient->CreateObject(&ocs);
++
++	// If the camera creation failed... delete the camera instance and return an invalid handle
++	if(!m_pCameras[hSlot]->hCamera)
++	{
++		delete m_pCameras[hSlot];
++		m_pCameras[hSlot] = LTNULL;
++		return CAMERAMGR_INVALID;
++	}
++
++	// Otherwise, set all the camera properties
++	SetCameraFlags(hSlot, camCS.dwFlags);
++	SetCameraPos(hSlot, camCS.vPos);
++	SetCameraRotation(hSlot, camCS.rRot);
++	SetCameraObj(hSlot, camCS.hObj, camCS.szObjSocket);
++	SetCameraTarget(hSlot, camCS.hTarget, camCS.szTargetSocket);
++	SetCameraTargetPos(hSlot, camCS.vTargetPos);
++	SetCameraFOV(hSlot, camCS.fFOVX, camCS.fFOVY);
++	SetCameraRect(hSlot, camCS.rRect, camCS.bFullScreen);
++	SetCameraLightAdd(hSlot, camCS.vLightAdd);
++	SetCameraLightScale(hSlot, camCS.vLightScale);
++
++	SetCameraPreRenderFunc(hSlot, camCS.fpPreRender);
++	SetCameraPostRenderFunc(hSlot, camCS.fpPostRender);
++
++
++	return hSlot;
++}
++
++//*************************************************************************//
++
++void CameraMgr::DeleteCamera(HCAMERA hCamera)
++{
++	if(m_pCameras[hCamera])
++	{
++		// Delete the engine camera object it if exists
++		if(m_pCameras[hCamera]->hCamera)
++		{
++			g_pLTClient->DeleteObject(m_pCameras[hCamera]->hCamera);
++			m_pCameras[hCamera]->hCamera = LTNULL;
++		}
++
++		// Delete any effects that may exist
++		ClearCameraEffects(hCamera);
++
++		// Delete our camera instance structure
++		delete m_pCameras[hCamera];
++		m_pCameras[hCamera] = LTNULL;
++	}
++}
++
++//*************************************************************************//
++
++CAMERAEFFECTINSTANCE* CameraMgr::NewCameraEffect(HCAMERA hCamera, CAMERAEFFECTCREATESTRUCT &ceCS)
++{
++	// Find the last effect in the current list...
++	CAMERAEFFECTINSTANCE *pEffect = m_pCameras[hCamera]->pEffectList;
++	while(pEffect && pEffect->pNext)
++		pEffect = pEffect->pNext;
++
++	// Create a new effect to add in to the list
++	CAMERAEFFECTINSTANCE *pNewEffect = new CAMERAEFFECTINSTANCE;
++
++	if(pNewEffect)
++	{
++		pNewEffect->fStartTime = g_pLTClient->GetTime();
++		pNewEffect->ceCS = ceCS;
++		pNewEffect->pPrev = LTNULL;
++		pNewEffect->pNext = LTNULL;
++	}
++
++	// If there weren't any effects in the list so far... add it as the first one
++	if(!pEffect)
++	{
++		m_pCameras[hCamera]->pEffectList = pNewEffect;
++	}
++	else
++	{
++		// Otherwise, tack it onto the end of the list
++		pNewEffect->pPrev = pEffect;
++		pEffect->pNext = pNewEffect;
++	}
++
++	return pNewEffect;
++}
++
++//*************************************************************************//
++
++void CameraMgr::DeleteCameraEffect(HCAMERA hCamera, CAMERAEFFECTINSTANCE *pEffect)
++{
++	// Make sure this is a valid element
++	if(!pEffect) return;
++
++	// If this effect is the top of the list, then move our list pointer to the next element
++	if(pEffect == m_pCameras[hCamera]->pEffectList)
++		m_pCameras[hCamera]->pEffectList = pEffect->pNext;
++
++	// Remove the effect from the list
++	if(pEffect->pPrev) pEffect->pPrev->pNext = pEffect->pNext;
++	if(pEffect->pNext) pEffect->pNext->pPrev = pEffect->pPrev;
++	pEffect->pPrev = pEffect->pNext = LTNULL;
++
++	// Delete the element
++	delete pEffect;
++	pEffect = LTNULL;
++}
++
++//*************************************************************************//
++
++void CameraMgr::ClearCameraEffects(HCAMERA hCamera)
++{
++	// Get the first element in the list
++	CAMERAEFFECTINSTANCE *pEffect = m_pCameras[hCamera]->pEffectList;
++
++	// Go through all of them and call the delete function
++	while(pEffect)
++	{
++		DeleteCameraEffect(hCamera, pEffect);
++		pEffect = m_pCameras[hCamera]->pEffectList;
++	}
++}
++
++//*************************************************************************//
++//
++// FUNCTION:	CameraMgr::GetCameraEffectByID()
++//
++// PURPOSE:		Search for an effect element with the specified ID number.
++//				Pass in LTNULL for pStart to begin at the start of the list, and
++//				then pass in the pStart again to continue through to the end.
++//
++//*************************************************************************//
++
++CAMERAEFFECTINSTANCE* CameraMgr::GetCameraEffectByID(HCAMERA hCamera, uint8 nID, CAMERAEFFECTINSTANCE *pStart)
++{
++	// Get a pointer to the starting element
++	CAMERAEFFECTINSTANCE *pEffect = pStart ? pStart : m_pCameras[hCamera]?m_pCameras[hCamera]->pEffectList:LTNULL;
++
++	// Go through the remaining elements and see if we find one with a matching ID
++	while(pEffect)
++	{
++		if(pEffect->ceCS.nID == nID)
++		{
++			pStart = pEffect->pNext;
++			break;
++		}
++
++		pEffect = pEffect->pNext;
++	}
++
++	return pEffect;
++}
++
++//*************************************************************************//
++//
++// FUNCTION:	CameraMgr::Update()
++//
++// PURPOSE:		Go through every camera in the list and update their positions,
++//				rotations, and special FX
++//
++//*************************************************************************//
++
++void CameraMgr::Update()
++{
++	// Go through the list of cameras and update all of them
++	for(HCAMERA hIndex = 0; hIndex < CAMERAMGR_MAX_CAMERAS; hIndex++)
++	{
++		CAMERAINSTANCE *pCamera = m_pCameras[hIndex];
++
++		// If the camera engine object exists... update it
++		if(pCamera && pCamera->hCamera)
++		{
++			// Update the camera position based off the obj
++			if(pCamera->dwFlags & CAMERA_FLAG_FOLLOW_OBJ_POS)
++				UpdateToObjPosition(hIndex);
++
++			if(pCamera->dwFlags & CAMERA_FLAG_FOLLOW_OBJ_ROT)
++			{
++				// Update the camera rotation based off the obj
++				UpdateToObjRotation(hIndex);
++			}
++
++			if((pCamera->dwFlags & CAMERA_FLAG_FOLLOW_TARGET) || (pCamera->dwFlags & CAMERA_FLAG_FOLLOW_TARGET_POS))
++			{
++				// Update the camera rotation based off the target
++				UpdateToTargetRotation(hIndex);
++			}
++
++			// Copy the original interpolation values into the final set
++			memcpy(&pCamera->cidFinal, &pCamera->cidOriginal, sizeof(CAMERAINTERPDATA));
++
++			// Update any special effects that might be active on this camera
++			UpdateCameraEffects(hIndex);
++
++			// Set all the values of the camera according to the final interpolation values
++			g_pLTClient->SetObjectPos(pCamera->hCamera, &(pCamera->cidFinal.vPos));
++			g_pLTClient->SetObjectRotation(pCamera->hCamera, &(pCamera->cidFinal.rRot));
++			g_pLTClient->SetCameraFOV(pCamera->hCamera, pCamera->cidFinal.fFOVX, pCamera->cidFinal.fFOVY);
++			g_pLTClient->SetCameraLightAdd(pCamera->hCamera, &(pCamera->cidFinal.vLightAdd));
++			g_pLTClient->SetCameraRect(pCamera->hCamera,	pCamera->cidFinal.bFullScreen,
++															pCamera->cidFinal.rRect.left,
++															pCamera->cidFinal.rRect.top,
++															pCamera->cidFinal.rRect.right,
++															pCamera->cidFinal.rRect.bottom);
++
++			//--------------------------------------------------------------------------------
++			// Display camera debug information
++
++			if(g_vtShowCameraStats.GetFloat())
++			{
++				LTVector vPos, vLightAdd, vLightScale, vR, vU, vF, vEuler;
++				DRect rRect = pCamera->cidFinal.rRect;
++				vPos = pCamera->cidFinal.vPos;
++				vLightAdd = pCamera->cidFinal.vLightAdd;
++				vLightScale = pCamera->cidFinal.vLightScale;
++
++				g_pLTClient->GetMathLT()->GetRotationVectors(pCamera->cidFinal.rRot, vR, vU, vF);
++				g_pLTClient->GetMathLT()->GetEulerAngles(pCamera->cidFinal.rRot, vEuler);
++
++				if(vEuler.x < 0.0f) vEuler.x += MATH_CIRCLE;
++				if(vEuler.y < 0.0f) vEuler.y += MATH_CIRCLE;
++				if(vEuler.z < 0.0f) vEuler.z += MATH_CIRCLE;
++
++				g_pLTClient->CPrint("Camera #%.2d:  Pos = %.2f %.2f %.2f, Dir = %.2f %.2f %.2f", hIndex, vPos.x, vPos.y, vPos.z, vF.x, vF.y, vF.z);
++				g_pLTClient->CPrint("             Pitch = %.2f, Yaw %.2f, Roll %.2f", MATH_RADIANS_TO_DEGREES(vEuler.x), MATH_RADIANS_TO_DEGREES(vEuler.y), MATH_RADIANS_TO_DEGREES(vEuler.z));
++				g_pLTClient->CPrint("             FOV = %.2f x %.2f, LightAdd = %.2f %.2f %.2f", pCamera->cidFinal.fFOVX, pCamera->cidFinal.fFOVY, vLightAdd.x, vLightAdd.y, vLightAdd.z);
++				g_pLTClient->CPrint("             LightScale = %.2f %.2f %.2f", vLightScale.x, vLightScale.y, vLightScale.z);
++				g_pLTClient->CPrint("             Rect = %d %d, %d %d, Fullscreen = %s", rRect.left, rRect.top, rRect.right, rRect.bottom, pCamera->cidFinal.bFullScreen ? "TRUE" : "FALSE");
++			}
++			//--------------------------------------------------------------------------------
++		}
++	}
++}
++
++//*************************************************************************//
++//
++// FUNCTION:	CameraMgr::UpdateCameraEffects()
++//
++// PURPOSE:		Go through the list of special FX for one camera and update
++//				final settings based on them
++//
++//*************************************************************************//
++
++void CameraMgr::UpdateCameraEffects(HCAMERA hCamera)
++{
++	// If this camera doesn't have a special effect list, just return
++	if(!m_pCameras[hCamera]->pEffectList)
++		return;
++
++	// Otherwise loop through the special effect list and handle each of them one by one
++	MathLT *pMath = g_pLTClient->GetMathLT();
++	CAMERAINSTANCE *pCamera = m_pCameras[hCamera];
++	CAMERAEFFECTINSTANCE *pEffect = pCamera->pEffectList;
++	LTFLOAT fTime = g_pLTClient->GetTime();
++
++	while(pEffect)
++	{
++		// Check to see if this effect has expired
++		if(pEffect->ceCS.fTime && (fTime > pEffect->fStartTime + pEffect->ceCS.fTime))
++		{
++			CAMERAEFFECTINSTANCE *pExpired = pEffect;
++			pEffect = pEffect->pNext;
++			DeleteCameraEffect(hCamera, pExpired);
++			continue;
++		}
++
++		// Now, see if there's a custom update function
++		if(pEffect->ceCS.fnCustomUpdate)
++		{
++			if(!(*pEffect->ceCS.fnCustomUpdate)(hCamera, pEffect))
++			{
++				CAMERAEFFECTINSTANCE *pExpired = pEffect;
++				pEffect = pEffect->pNext;
++				DeleteCameraEffect(hCamera, pExpired);
++				continue;
++			}
++		}
++
++
++		// TODO: Otherwise, update the final interpolation data...
++
++		// Handle the position offset of the camera
++		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_POS)
++		{
++			pCamera->cidFinal.vPos += pEffect->ceCS.vPos;
++		}
++
++		// Handle the rotation offset of the camera (using euler angles)
++		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_ROT_V)
++		{
++			LTVector vRadianAngles;
++			LTRotation rOffsetRot;
++
++			vRadianAngles.x = MATH_DEGREES_TO_RADIANS(pEffect->ceCS.vRot.x);
++			vRadianAngles.y = MATH_DEGREES_TO_RADIANS(pEffect->ceCS.vRot.y);
++			vRadianAngles.z = MATH_DEGREES_TO_RADIANS(pEffect->ceCS.vRot.z);
++
++			pMath->SetupEuler(rOffsetRot, vRadianAngles);
++			pCamera->cidFinal.rRot = pCamera->cidFinal.rRot * rOffsetRot;
++		}
++
++		// Handle the rotation offset of the camera
++		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_ROT)
++		{
++			pCamera->cidFinal.rRot = pCamera->cidFinal.rRot * pEffect->ceCS.rRot;
++		}
++
++		// Handle the X FOV interpolation
++		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_FOVX)
++		{
++			pCamera->cidFinal.fFOVX += pEffect->ceCS.fFOVX;
++		}
++
++		// Handle the Y FOV interpolation
++		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_FOVY)
++		{
++			pCamera->cidFinal.fFOVY += pEffect->ceCS.fFOVY;
++		}
++
++		// Handle the screen rect interpolation
++		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_RECT)
++		{
++			pCamera->cidFinal.bFullScreen = LTFALSE;
++			pCamera->cidFinal.rRect.left += pEffect->ceCS.rRect.left;
++			pCamera->cidFinal.rRect.top += pEffect->ceCS.rRect.top;
++			pCamera->cidFinal.rRect.right += pEffect->ceCS.rRect.right;
++			pCamera->cidFinal.rRect.bottom += pEffect->ceCS.rRect.bottom;
++		}
++
++		// Handle the light add of the camera
++		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_LIGHTADD)
++		{
++			if(pCamera->cidFinal.vLightAdd.x < pEffect->ceCS.vLightAdd.x)
++				pCamera->cidFinal.vLightAdd.x = pEffect->ceCS.vLightAdd.x;
++			if(pCamera->cidFinal.vLightAdd.y < pEffect->ceCS.vLightAdd.y)
++				pCamera->cidFinal.vLightAdd.y = pEffect->ceCS.vLightAdd.y;
++			if(pCamera->cidFinal.vLightAdd.z < pEffect->ceCS.vLightAdd.z)
++				pCamera->cidFinal.vLightAdd.z = pEffect->ceCS.vLightAdd.z;
++		}
++
++		// Handle the light add of the camera
++		if(pEffect->ceCS.dwFlags & CAMERA_FX_USE_LIGHTSCALE)
++		{
++			if(pCamera->cidFinal.vLightScale.x > pEffect->ceCS.vLightScale.x)
++				pCamera->cidFinal.vLightScale.x = pEffect->ceCS.vLightScale.x;
++			if(pCamera->cidFinal.vLightScale.y > pEffect->ceCS.vLightScale.y)
++				pCamera->cidFinal.vLightScale.y = pEffect->ceCS.vLightScale.y;
++			if(pCamera->cidFinal.vLightScale.z > pEffect->ceCS.vLightScale.z)
++				pCamera->cidFinal.vLightScale.z = pEffect->ceCS.vLightScale.z;
++		}
++
++		// Calculate a non-clipping final position if requested.  
++		// NOTE: we need to do this here after the final pos/rot have
++		// be calculated...
++		if (pEffect->ceCS.dwFlags & CAMERA_FX_USE_NOCLIP)
++		{
++			CalcNonClipPos(pCamera->cidFinal.vPos, pCamera->cidFinal.rRot);
++		}
++
++		// Go to the next effect
++		pEffect = pEffect->pNext;
++	}
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraFlags(HCAMERA hCamera, uint32 dwFlags)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera])
++		return;
++
++	m_pCameras[hCamera]->dwFlags = dwFlags;
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraPos(HCAMERA hCamera, LTVector &vPos)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return;
++
++	m_pCameras[hCamera]->cidOriginal.vPos = vPos;
++	g_pLTClient->SetObjectPos(m_pCameras[hCamera]->hCamera, &vPos);
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraRotation(HCAMERA hCamera, LTRotation &rRot)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return;
++
++	m_pCameras[hCamera]->cidOriginal.rRot = rRot;
++	g_pLTClient->SetObjectRotation(m_pCameras[hCamera]->hCamera, &rRot);
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraObj(HCAMERA hCamera, HOBJECT hObj, char *szSocket)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera])
++		return;
++
++	m_pCameras[hCamera]->cidOriginal.hObj = hObj;
++
++	if(szSocket)
++		strncpy(m_pCameras[hCamera]->cidOriginal.szObjSocket, szSocket, CAMERAMGR_MAX_SOCKET_NAME);
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraTarget(HCAMERA hCamera, HOBJECT hTarget, char *szSocket)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera])
++		return;
++
++	m_pCameras[hCamera]->cidOriginal.hTarget = hTarget;
++
++	if(szSocket)
++		strncpy(m_pCameras[hCamera]->cidOriginal.szTargetSocket, szSocket, CAMERAMGR_MAX_SOCKET_NAME);
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraTargetPos(HCAMERA hCamera, LTVector &vPos)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera])
++		return;
++
++	m_pCameras[hCamera]->cidOriginal.vTargetPos = vPos;
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraFOV(HCAMERA hCamera, LTFLOAT fFOVX, LTFLOAT fFOVY, LTBOOL bDegrees)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return;
++
++	if(bDegrees)
++	{
++		fFOVX = MATH_DEGREES_TO_RADIANS(fFOVX);
++		fFOVY = MATH_DEGREES_TO_RADIANS(fFOVY);
++	}
++
++	m_pCameras[hCamera]->cidOriginal.fFOVX = fFOVX;
++	m_pCameras[hCamera]->cidOriginal.fFOVY = fFOVY;
++	g_pLTClient->SetCameraFOV(m_pCameras[hCamera]->hCamera, fFOVX, fFOVY);
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraRect(HCAMERA hCamera, LTRect &rect, LTBOOL bFullScreen)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return;
++
++	m_pCameras[hCamera]->cidOriginal.bFullScreen = bFullScreen;
++
++	if(bFullScreen)
++	{
++		HSURFACE hScreen = g_pLTClient->GetScreenSurface();
++		uint32 nWidth, nHeight;
++
++		g_pLTClient->GetSurfaceDims(hScreen, &nWidth, &nHeight);
++		m_pCameras[hCamera]->cidOriginal.rRect.Init(0, 0, nWidth, nHeight);
++	}
++	else
++	{
++		m_pCameras[hCamera]->cidOriginal.rRect = rect;
++	}
++
++	g_pLTClient->SetCameraRect(m_pCameras[hCamera]->hCamera, bFullScreen, rect.left, rect.top, rect.right, rect.bottom);
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraLightAdd(HCAMERA hCamera, LTVector &vLightAdd)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return;
++
++	m_pCameras[hCamera]->cidOriginal.vLightAdd = vLightAdd;
++	g_pLTClient->SetCameraLightAdd(m_pCameras[hCamera]->hCamera, &vLightAdd);
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraLightScale(HCAMERA hCamera, LTVector &vLightScale)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return;
++
++	m_pCameras[hCamera]->cidOriginal.vLightScale = vLightScale;
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraPreRenderFunc(HCAMERA hCamera, LTBOOL (*fp)(CameraMgr *pMgr, HCAMERA hCamera))
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return;
++
++	m_pCameras[hCamera]->fpPreRender = fp;
++}
++
++//*************************************************************************//
++
++void CameraMgr::SetCameraPostRenderFunc(HCAMERA hCamera, void (*fp)(CameraMgr *pMgr, HCAMERA hCamera))
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return;
++
++	m_pCameras[hCamera]->fpPostRender = fp;
++}
++
++//*************************************************************************//
++
++CAMERAINSTANCE* CameraMgr::GetCamera(HCAMERA hCamera)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera])
++		return LTNULL;
++
++	return m_pCameras[hCamera];
++}
++
++//*************************************************************************//
++
++uint32 CameraMgr::GetCameraFlags(HCAMERA hCamera)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera])
++		return 0;
++
++	return m_pCameras[hCamera]->dwFlags;
++}
++
++//*************************************************************************//
++
++HOBJECT CameraMgr::GetCameraObject(HCAMERA hCamera)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return LTNULL;
++
++	return m_pCameras[hCamera]->hCamera;
++}
++
++//*************************************************************************//
++
++void CameraMgr::GetCameraPos(HCAMERA hCamera, LTVector &vPos, LTBOOL bFX)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return;
++
++	if(bFX)
++		vPos = m_pCameras[hCamera]->cidFinal.vPos;
++//		g_pLTClient->GetObjectPos(m_pCameras[hCamera]->hCamera, &vPos);
++	else
++		vPos = m_pCameras[hCamera]->cidOriginal.vPos;
++}
++
++//*************************************************************************//
++
++void CameraMgr::GetCameraRotation(HCAMERA hCamera, LTRotation &rRot, LTBOOL bFX)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return;
++
++	if(bFX)
++		rRot = m_pCameras[hCamera]->cidFinal.rRot;
++//		g_pLTClient->GetObjectRotation(m_pCameras[hCamera]->hCamera, &rRot);
++	else
++		rRot = m_pCameras[hCamera]->cidOriginal.rRot;
++}
++
++//*************************************************************************//
++
++HOBJECT CameraMgr::GetCameraObj(HCAMERA hCamera, char *szSocket, LTBOOL bFX)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera])
++		return LTNULL;
++
++	if(bFX)
++	{
++		if(szSocket) strncpy(szSocket, m_pCameras[hCamera]->cidFinal.szObjSocket, CAMERAMGR_MAX_SOCKET_NAME);
++		return m_pCameras[hCamera]->cidFinal.hObj;
++	}
++	else
++	{
++		if(szSocket) strncpy(szSocket, m_pCameras[hCamera]->cidOriginal.szObjSocket, CAMERAMGR_MAX_SOCKET_NAME);
++		return m_pCameras[hCamera]->cidOriginal.hObj;
++	}
++}
++
++//*************************************************************************//
++
++HOBJECT CameraMgr::GetCameraTarget(HCAMERA hCamera, char *szSocket, LTBOOL bFX)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera])
++		return LTNULL;
++
++	if(bFX)
++	{
++		if(szSocket) strncpy(szSocket, m_pCameras[hCamera]->cidFinal.szTargetSocket, CAMERAMGR_MAX_SOCKET_NAME);
++		return m_pCameras[hCamera]->cidFinal.hTarget;
++	}
++	else
++	{
++		if(szSocket) strncpy(szSocket, m_pCameras[hCamera]->cidOriginal.szTargetSocket, CAMERAMGR_MAX_SOCKET_NAME);
++		return m_pCameras[hCamera]->cidOriginal.hTarget;
++	}
++
++}
++
++//*************************************************************************//
++
++void CameraMgr::GetCameraTargetPos(HCAMERA hCamera, LTVector &vPos, LTBOOL bFX)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera])
++		return;
++
++	if(bFX)
++		vPos = m_pCameras[hCamera]->cidFinal.vTargetPos;
++	else
++		vPos = m_pCameras[hCamera]->cidOriginal.vTargetPos;
++}
++
++//*************************************************************************//
++
++void CameraMgr::GetCameraFOV(HCAMERA hCamera, LTFLOAT &fFOVX, LTFLOAT &fFOVY, LTBOOL bFX)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return;
++
++	if(bFX)
++	{
++		fFOVX = MATH_RADIANS_TO_DEGREES(m_pCameras[hCamera]->cidFinal.fFOVX);
++		fFOVY = MATH_RADIANS_TO_DEGREES(m_pCameras[hCamera]->cidFinal.fFOVY);
++//		g_pLTClient->GetCameraFOV(m_pCameras[hCamera]->hCamera, &fFOVX, &fFOVY);
++	}
++	else
++	{
++		fFOVX = MATH_RADIANS_TO_DEGREES(m_pCameras[hCamera]->cidOriginal.fFOVX);
++		fFOVY = MATH_RADIANS_TO_DEGREES(m_pCameras[hCamera]->cidOriginal.fFOVY);
++	}
++}
++
++//*************************************************************************//
++
++LTBOOL CameraMgr::GetCameraRect(HCAMERA hCamera, LTRect &rect, LTBOOL bFX)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return LTFALSE;
++
++	LTBOOL bFullScreen;
++
++	if(bFX)
++	{
++		bFullScreen = m_pCameras[hCamera]->cidFinal.bFullScreen;
++		rect = m_pCameras[hCamera]->cidFinal.rRect;
++//		g_pLTClient->GetCameraRect(m_pCameras[hCamera]->hCamera, &bFullScreen, &rect.left, &rect.top, &rect.right, &rect.bottom);
++	}
++	else
++	{
++		bFullScreen = m_pCameras[hCamera]->cidOriginal.bFullScreen;
++		rect = m_pCameras[hCamera]->cidOriginal.rRect;
++	}
++
++	return bFullScreen;
++}
++
++//*************************************************************************//
++
++LTBOOL CameraMgr::GetCameraLightAdd(HCAMERA hCamera, LTVector &vLightAdd, LTBOOL bFX)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return LTFALSE;
++
++	if(bFX)
++		vLightAdd = m_pCameras[hCamera]->cidFinal.vLightAdd;
++	else
++		vLightAdd = m_pCameras[hCamera]->cidOriginal.vLightAdd;
++
++	return (vLightAdd.x || vLightAdd.y || vLightAdd.z);
++}
++
++//*************************************************************************//
++
++LTBOOL CameraMgr::GetCameraLightScale(HCAMERA hCamera, LTVector &vLightScale, LTBOOL bFX)
++{
++	// Make sure this camera exists
++	if(!m_pCameras[hCamera] || !m_pCameras[hCamera]->hCamera)
++		return LTFALSE;
++
++	if(bFX)
++		vLightScale = m_pCameras[hCamera]->cidFinal.vLightScale;
++	else
++		vLightScale = m_pCameras[hCamera]->cidOriginal.vLightScale;
++
++	return (vLightScale.x || vLightScale.y || vLightScale.z);
++}
++
++//*************************************************************************//
++
++HCAMERA CameraMgr::FindOpenCameraSlot()
++{
++	// Loop through the list of cameras looking for the first available slot
++	for(HCAMERA hIndex = 0; hIndex < CAMERAMGR_MAX_CAMERAS; hIndex++)
++	{
++		if(!m_pCameras[hIndex])
++			return hIndex;
++	}
++
++	// Otherwise, return an invalid index
++	return CAMERAMGR_INVALID;
++}
++
++//*************************************************************************//
++
++void CameraMgr::UpdateToObjPosition(HCAMERA hCamera)
++{
++	// Get the camera instance we're working with...
++	CAMERAINSTANCE *pCamera = m_pCameras[hCamera];
++
++	// If the obj doesn't exist... get us out of here
++	if(!pCamera->cidOriginal.hObj)
++		return;
++
++	// Get the model interface
++	ModelLT *pModel = g_pLTClient->GetModelLT();
++	HMODELSOCKET hSocket;
++	LTVector vPos;
++
++	// If the socket does exist... use it's position
++	if( (pCamera->dwFlags & CAMERA_FLAG_FOLLOW_OBJ_SOCKET_POS) && (pCamera->cidOriginal.szObjSocket[0] != '\0') &&
++		(pModel->GetSocket(pCamera->cidOriginal.hObj, pCamera->cidOriginal.szObjSocket, hSocket) == LT_OK))
++	{
++		LTransform trans;
++		pModel->GetSocketTransform(pCamera->cidOriginal.hObj, hSocket, trans, LTTRUE);
++		vPos = trans.m_Pos;
++	}
++	else
++	{
++		// Otherwise, get the position of the obj
++		g_pLTClient->GetObjectPos(pCamera->cidOriginal.hObj, &vPos);
++	}
++
++	// -------------------------------------------------------------------------- //
++	// If the interpolation flags are on... smooth out the position of the camera
++	if(pCamera->dwFlags & CAMERA_FLAG_INTERP_POS_ALL)
++	{
++		// Get the direction and rotation vectors
++		LTVector vR, vU, vF;
++		LTFLOAT fDot = 0.0f;
++		LTFLOAT fOffset = g_vtOrigPosInterpOffset.GetFloat();
++		LTFLOAT fTime = g_pLTClient->GetTime();
++		LTVector vDist = vPos - pCamera->cidOriginal.vPos;
++		g_pLTClient->GetMathLT()->GetRotationVectors(pCamera->cidOriginal.rRot, vR, vU, vF);
++
++		if(pCamera->dwFlags & CAMERA_FLAG_INTERP_POS_RIGHT)
++		{
++			// Make sure the offset is great enough to do the interpolation
++			fDot = vDist.Dot(vR);
++
++			if(fDot >= fOffset || fDot <= -fOffset)
++			{
++				LTFLOAT fInterpScale = (fTime - pCamera->ceid.fPosR_ST) / g_vtOrigPosInterpTime.GetFloat();
++				if(fInterpScale > 1.0f) fInterpScale = 1.0f;
++				vPos -= (vR * fDot * (1.0f - fInterpScale));
++			}
++			else
++			{
++				pCamera->ceid.fPosR_ST = fTime;
++			}
++		}
++
++		if(pCamera->dwFlags & CAMERA_FLAG_INTERP_POS_UP)
++		{
++			// Make sure the offset is great enough to do the interpolation
++			fDot = vDist.Dot(vU);
++
++			if(fDot >= fOffset || fDot <= -fOffset)
++			{
++				LTFLOAT fInterpScale = (fTime - pCamera->ceid.fPosU_ST) / g_vtOrigPosInterpTime.GetFloat();
++				if(fInterpScale > 1.0f) fInterpScale = 1.0f;
++				vPos -= (vU * fDot * (1.0f - fInterpScale));
++			}
++			else
++			{
++				pCamera->ceid.fPosU_ST = fTime;
++			}
++		}
++
++		if(pCamera->dwFlags & CAMERA_FLAG_INTERP_POS_FORWARD)
++		{
++			// Make sure the offset is great enough to do the interpolation
++			fDot = vDist.Dot(vF);
++
++			if(fDot >= fOffset || fDot <= -fOffset)
++			{
++				LTFLOAT fInterpScale = (fTime - pCamera->ceid.fPosF_ST) / g_vtOrigPosInterpTime.GetFloat();
++				if(fInterpScale > 1.0f) fInterpScale = 1.0f;
++				vPos -= (vF * fDot * (1.0f - fInterpScale));
++			}
++			else
++			{
++				pCamera->ceid.fPosF_ST = fTime;
++			}
++		}
++	}
++	// -------------------------------------------------------------------------- //
++
++	// Set the camera object to the new location
++	pCamera->cidOriginal.vPos = vPos;
++}
++
++//*************************************************************************//
++
++void CameraMgr::UpdateToObjRotation(HCAMERA hCamera)
++{
++	// Get the camera instance we're working with...
++	CAMERAINSTANCE *pCamera = m_pCameras[hCamera];
++
++	// If the obj doesn't exist... get us out of here
++	if(!pCamera->cidOriginal.hObj)
++		return;
++
++	// Get the model interface
++	ModelLT *pModel = g_pLTClient->GetModelLT();
++	HMODELSOCKET hSocket;
++	LTRotation rRot;
++	rRot.Init();
++
++	// If the socket does exist... use it's rotation
++	if( (pCamera->dwFlags & CAMERA_FLAG_FOLLOW_OBJ_SOCKET_ROT) && (pCamera->cidOriginal.szObjSocket[0] != '\0') &&
++		(pModel->GetSocket(pCamera->cidOriginal.hObj, pCamera->cidOriginal.szObjSocket, hSocket) == LT_OK))
++	{
++		LTransform trans;
++		pModel->GetSocketTransform(pCamera->cidOriginal.hObj, hSocket, trans, LTTRUE);
++		rRot = trans.m_Rot;
++	}
++	else
++	{
++		// Otherwise, get the rotation of the obj
++		g_pLTClient->GetObjectRotation(pCamera->cidOriginal.hObj, &rRot);
++	}
++
++	// -------------------------------------------------------------------------- //
++	// If the interpolation flags are on... smooth out the position of the camera
++	if(pCamera->dwFlags & CAMERA_FLAG_INTERP_ROT)
++	{
++		LTVector vR, vF;
++		LTVector vU1, vU2;
++
++		g_pLTClient->GetMathLT()->GetRotationVectors(pCamera->cidOriginal.rRot, vR, vU1, vF);
++		g_pLTClient->GetMathLT()->GetRotationVectors(rRot, vR, vU2, vF);
++
++		if(vU1.Dot(vU2) < 0.999f)  // Interpolate during an up vector change
++		{
++			LTFLOAT fTime = g_pLTClient->GetFrameTime() * g_vtOrigRotInterpScale.GetFloat();
++			pCamera->ceid.fRot_ST = 0.0f;
++
++			LTRotation rDest;
++			g_pLTClient->GetMathLT()->InterpolateRotation(rDest, pCamera->cidOriginal.rRot, rRot, fTime);
++			rRot = rDest;
++		}
++		else if(pCamera->ceid.fRot_ST < 1.0f)  // Smooth out the rotation after an up vector change
++		{
++			LTFLOAT fTime = g_pLTClient->GetFrameTime() * g_vtOrigRotInterpSmoothScale.GetFloat();
++			pCamera->ceid.fRot_ST += fTime;
++
++			if(pCamera->ceid.fRot_ST > 1.0f)
++				pCamera->ceid.fRot_ST = 1.0f;
++
++			LTRotation rDest;
++			g_pLTClient->GetMathLT()->InterpolateRotation(rDest, pCamera->cidOriginal.rRot, rRot, pCamera->ceid.fRot_ST);
++			rRot = rDest;
++		}
++	}
++	// -------------------------------------------------------------------------- //
++
++	// Set the camera object to the new location
++	pCamera->cidOriginal.rRot = rRot;
++}
++
++//*************************************************************************//
++
++void CameraMgr::UpdateToTargetRotation(HCAMERA hCamera)
++{
++	// Get the camera instance we're working with...
++	CAMERAINSTANCE *pCamera = m_pCameras[hCamera];
++
++
++	// Store the position to look at all the time
++	LTVector vPos;
++
++
++	// The TARGET_POS flag overrides the other flags
++	if(pCamera->dwFlags & CAMERA_FLAG_FOLLOW_TARGET_POS)
++	{
++		vPos = pCamera->cidOriginal.vTargetPos;
++	}
++	else
++	{
++		// Get the model interface
++		ModelLT *pModel = g_pLTClient->GetModelLT();
++		HMODELSOCKET hSocket;
++
++		// If the socket does exist... use it's position
++		if( (pCamera->dwFlags & CAMERA_FLAG_FOLLOW_TARGET_SOCKET) && (pCamera->cidOriginal.szTargetSocket[0] != '\0') &&
++			(pModel->GetSocket(pCamera->cidOriginal.hTarget, pCamera->cidOriginal.szTargetSocket, hSocket) == LT_OK))
++		{
++			LTransform trans;
++			pModel->GetSocketTransform(pCamera->cidOriginal.hTarget, hSocket, trans, LTTRUE);
++			vPos = trans.m_Pos;
++		}
++		else
++		{
++			// Otherwise, get the position of the obj
++			g_pLTClient->GetObjectPos(pCamera->cidOriginal.hTarget, &vPos);
++		}
++	}
++
++
++	// Get the rotation vectors
++	LTVector vR, vU, vF;
++	g_pMathLT->GetRotationVectors(pCamera->cidOriginal.rRot, vR, vU, vF);
++
++	// Figure out a new direction to be facing
++	LTVector vDir = vPos - pCamera->cidOriginal.vPos;
++
++	// Now align us to the new facing
++	g_pMathLT->AlignRotation(pCamera->cidOriginal.rRot, vDir, vU);
++}
+diff -ruN --binary a/AVP2/ClientShellDLL/CharacterFX.cpp b/AVP2/ClientShellDLL/CharacterFX.cpp
+--- a/AVP2/ClientShellDLL/CharacterFX.cpp	2026-11-05 14:38:00.318886700 -0300
++++ b/AVP2/ClientShellDLL/CharacterFX.cpp	2026-11-05 14:38:08.432685600 -0300
+@@ -248,7 +248,8 @@
+ 		m_hCloakAuraSystem = LTNULL;
+ 	}
+ 
+-	for(int i=0; i<3; i++) 
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i<3; i++) 
+ 		if(m_hFireSystem[i])
+ 		{
+ 			//remove the fire system
+@@ -1553,7 +1554,7 @@
+ 
+ 
+ 		// Play a gruesome sound!! Bwah ha ha ha!!
+-		g_pClientSoundMgr->PlaySoundFromPos(ocs.m_Pos, "Sounds\\Weapons\\Alien\\FaceHug\\chestburst.wav", 1000.0f, SOUNDPRIORITY_MISC_HIGH);
++		g_pClientSoundMgr->PlaySoundFromPos(ocs.m_Pos, (char *)"Sounds\\Weapons\\Alien\\FaceHug\\chestburst.wav", 1000.0f, SOUNDPRIORITY_MISC_HIGH);
+ 	}
+ }
+ 
+@@ -1674,7 +1675,8 @@
+ 		skinDir += mode.c_str();
+ 		skinDir += "\\";
+ 
+-		for (int i = 0; i < MAX_MODEL_TEXTURES; ++i)
++		int i; // avp360: escopo de for do VC6
++		for (i = 0; i < MAX_MODEL_TEXTURES; ++i)
+ 		{
+ 			CString skinName = g_pCharacterButeMgr->GetDefaultSkin(m_cs.nCharacterSet, i, skinDir.GetBuffer());
+ 			SAFE_STRCPY(newSkins.m_SkinNames[i], skinName.GetBuffer()); 
+@@ -2178,7 +2180,8 @@
+ 		LTRotation rRot;
+ 		g_pLTClient->GetObjectRotation(m_hServerObject, &rRot);
+ 
+-		for(int i=0; i<3; ++i)
++		int i; // avp360: escopo de for do VC6
++		for (i =0; i<3; ++i)
+ 		{
+ 			g_pLTClient->SetObjectPos(m_hFireSystem[i], &vPos);
+ 			g_pLTClient->SetObjectRotation(m_hFireSystem[i], &rRot);
+@@ -2792,7 +2795,8 @@
+ 	}
+ 
+ 	// set up the query
+-	for(int i=0; i<3; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i<3; i++)
+ 	{
+ 		IQuery.m_From	= myData[i].vStart;
+ 		IQuery.m_To		= myData[i].vStart + (vF * 5000);
+@@ -2863,7 +2867,8 @@
+ {
+ 	ILTModel::LTRayResult Results[3];
+ 
+-	for(int i=0; i<3 ; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i<3 ; i++)
+ 	{
+ 		Results[i].m_vOrigin = pData[i].vStart;
+ 		Results[i].m_vDir = vF;
+@@ -3091,7 +3096,8 @@
+ void CCharacterFX::SetSprites(SpriteData* pData, LTVector& vCamF)
+ {
+ 	//loop thru the data and set the visibility
+-	for(int i=0; i<3; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i<3; i++)
+ 	{
+ 		uint32 dwFlags = g_pLTClient->GetObjectFlags(m_hTargetingSprites[i]);
+ 		pData[i].bHide?dwFlags &= ~FLAG_VISIBLE:dwFlags |= FLAG_VISIBLE;
+@@ -4221,7 +4227,7 @@
+ 		m_fLastSparkTime = g_pLTClient->GetTime() + GetRandom(-0.3f, 0.3f);
+ 
+ 		// Play a sound
+-		g_pClientSoundMgr->PlaySoundFromPos(vPos, "Dunya_Sparks");
++		g_pClientSoundMgr->PlaySoundFromPos(vPos, (char *)"Dunya_Sparks");
+ 	}
+ }
+ 
+@@ -4267,7 +4273,8 @@
+ 		m_hCloakAuraSystem = LTNULL;
+ 	}
+ 
+-	for(int i=0; i<3; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i<3; i++)
+ 	{
+ 		if(m_hFireSystem[i])
+ 		{
+diff -ruN --binary a/AVP2/ClientShellDLL/CheatMgr.cpp b/AVP2/ClientShellDLL/CheatMgr.cpp
+--- a/AVP2/ClientShellDLL/CheatMgr.cpp	2026-11-05 14:38:03.481490000 -0300
++++ b/AVP2/ClientShellDLL/CheatMgr.cpp	2026-11-05 14:38:06.611532700 -0300
+@@ -227,7 +227,8 @@
+ 		return LTFALSE;
+ 
+ 	// Convert it to cheat compatible text
+-	for ( unsigned i = 0; i < strlen(argv[0]); i++ )
++	unsigned i; // avp360: escopo de for do VC6
++	for (i = 0; i < strlen(argv[0]); i++ )
+ 		buf[i] = ((buf[i] ^ 38) + i) ^ 7;
+ 
+ 	// Then compare the converted text
+diff -ruN --binary a/AVP2/ClientShellDLL/Credits.cpp b/AVP2/ClientShellDLL/Credits.cpp
+--- a/AVP2/ClientShellDLL/Credits.cpp	2026-11-05 14:38:00.260147300 -0300
++++ b/AVP2/ClientShellDLL/Credits.cpp	2026-11-05 14:38:06.713608000 -0300
+@@ -243,7 +243,8 @@
+ 	else
+ 		pFont = (nWidth <= 640) ? g_pInterfaceResMgr->GetTinyFixedFont() : g_pInterfaceResMgr->GetSmallFixedFont();
+ 
+-	for (int i = 0; i < m_cStrings; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i = 0; i < m_cStrings; i++)
+ 	{
+ 		strSz = pFont->GetTextExtents(m_aStrings[i]);
+ 		sz.y += strSz.y;
+diff -ruN --binary a/AVP2/ClientShellDLL/DripperFX.cpp b/AVP2/ClientShellDLL/DripperFX.cpp
+--- a/AVP2/ClientShellDLL/DripperFX.cpp	2026-11-05 14:38:00.281829900 -0300
++++ b/AVP2/ClientShellDLL/DripperFX.cpp	2026-11-05 14:38:06.783950000 -0300
+@@ -206,7 +206,8 @@
+ 	// Find the first open drip spot
+ 	int nDripSpot = -1;
+ 
+-	for(int i = 0; i < MAX_DRIPS; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i = 0; i < MAX_DRIPS; i++)
+ 	{
+ 		if(m_pDrips[i].nState == DRIP_STATE_NONE)
+ 		{
+diff -ruN --binary a/AVP2/ClientShellDLL/FolderHostMaps.cpp b/AVP2/ClientShellDLL/FolderHostMaps.cpp
+--- a/AVP2/ClientShellDLL/FolderHostMaps.cpp	2026-11-05 14:38:04.329392600 -0300
++++ b/AVP2/ClientShellDLL/FolderHostMaps.cpp	2026-11-05 14:38:06.951379700 -0300
+@@ -38,7 +38,8 @@
+ 
+ 	int size = strlen(szMap);
+ 
+-	for(char *szTemp = szMap + size; szTemp > szMap; szTemp--)
++	char * szTemp; // avp360: escopo de for do VC6
++	for (szTemp = szMap + size; szTemp > szMap; szTemp--)
+ 	{
+ 		if(*szTemp == '\\')
+ 		{
+diff -ruN --binary a/AVP2/ClientShellDLL/GameClientShell.cpp b/AVP2/ClientShellDLL/GameClientShell.cpp
+--- a/AVP2/ClientShellDLL/GameClientShell.cpp	2026-11-05 14:38:02.344696800 -0300
++++ b/AVP2/ClientShellDLL/GameClientShell.cpp	2026-11-05 14:38:08.478428700 -0300
+@@ -1625,8 +1625,11 @@
+ 
+ 	
+ 	// Init the track manager
++	// avp360: LithTrack (editor de cameras) fora do console
++#if !defined(AVP_XBOX360)
+ 	g_pTrackMgr = new LithTrackMgr;
+ 	g_pTrackMgr->Init(g_pLTClient);
++#endif
+ 
+ 
+ 	// Init the multiplayer manager
+@@ -1811,7 +1814,9 @@
+ 	if(g_pTrackMgr)
+ 	{
+ 		g_pTrackMgr->Term();
++#if !defined(AVP_XBOX360)
+ 		delete g_pTrackMgr;
++#endif
+ 		g_pTrackMgr = DNULL;
+ 	}
+ 
+@@ -2150,9 +2155,9 @@
+ 
+ 
+ 	// Update the track manager
+-	g_pTrackMgr->Update();
++	if(g_pTrackMgr) g_pTrackMgr->Update();
+ 
+-	if(g_pTrackMgr->Editing())
++	if(g_pTrackMgr && g_pTrackMgr->Editing())
+ 		SetExternalCamera(LTTRUE);
+ //	else
+ //		SetExternalCamera(LTFALSE);
+@@ -5099,7 +5104,7 @@
+ 	//	StartProfile();
+ 
+ 		// Render the track manager camera if we're editing
+-		if(g_pTrackMgr->Editing() && g_pTrackMgr->GetCamera())
++		if(g_pTrackMgr && g_pTrackMgr->Editing() && g_pTrackMgr->GetCamera())
+ 			g_pLTClient->RenderCamera(g_pTrackMgr->GetCamera());
+ 		else
+ 			m_CameraMgr.RenderActiveCameras();
+@@ -5121,7 +5126,7 @@
+ 		{
+ 	//		StartProfile();
+ 
+-			if(!g_pTrackMgr->Draw())
++			if(g_pTrackMgr && !g_pTrackMgr->Draw())
+ 				m_InterfaceMgr.Draw();
+ 
+ 	//		EndProfile("GCS::RenderCamera -> m_InterfaceMgr.Draw()");
+diff -ruN --binary a/AVP2/ClientShellDLL/GibFX.cpp b/AVP2/ClientShellDLL/GibFX.cpp
+--- a/AVP2/ClientShellDLL/GibFX.cpp	2026-11-05 14:38:04.258927400 -0300
++++ b/AVP2/ClientShellDLL/GibFX.cpp	2026-11-05 14:38:07.212263500 -0300
+@@ -209,7 +209,8 @@
+ 
+ 	if (fTime > m_fStartTime + m_fFadeTime)
+ 	{
+-		for (int i=0; i < m_nNumGibs; i++)
++		int i; // avp360: escopo de for do VC6
++		for (i =0; i < m_nNumGibs; i++)
+ 		{
+             LTFLOAT fEndTime = m_fStartTime + m_fGibLife[i];
+ 
+diff -ruN --binary a/AVP2/ClientShellDLL/HudMgr.cpp b/AVP2/ClientShellDLL/HudMgr.cpp
+--- a/AVP2/ClientShellDLL/HudMgr.cpp	2026-11-05 14:38:01.705947500 -0300
++++ b/AVP2/ClientShellDLL/HudMgr.cpp	2026-11-05 14:38:07.261695700 -0300
+@@ -149,7 +149,8 @@
+ 	m_bShowPickupList = LTFALSE;
+ 
+ 	// Be sure to clean up any old lists...
+-	for( int i=0; i<MAX_PICKUP_LIST; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i<MAX_PICKUP_LIST; i++)
+ 		m_PickupList[i].Reset();
+ 
+ 	for( i=0; i<MAX_COUNTER_ITEMS; i++)
+@@ -1018,7 +1019,8 @@
+ 	}
+ 
+ 	//clean up old strings and set new ones
+-	for(uint32 i=0; i < m_nNumBarrels; i++)
++	uint32 i; // avp360: escopo de for do VC6
++	for (i =0; i < m_nNumBarrels; i++)
+ 	{
+ 		//set active barrel
+ 		if(pBarrel == pPrimBarrel)
+@@ -2548,7 +2550,8 @@
+ void CHudMgr::InitMultiCounter(WEAPON* pNewWeapon)
+ {
+ 	//clean up the old counter items
+-	for(uint32 i=0; i<MAX_COUNTER_ITEMS ; ++i)
++	uint32 i; // avp360: escopo de for do VC6
++	for (i =0; i<MAX_COUNTER_ITEMS ; ++i)
+ 		m_CounterItems[i].Reset();
+ 
+ 	BARREL* pBarrel = m_pBaseBarrel;
+@@ -2650,7 +2653,8 @@
+ void CHudMgr::InitExoCounter()
+ {
+ 	//clean up the old counter items
+-	for(int i=0; i<MAX_COUNTER_ITEMS ; ++i)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i<MAX_COUNTER_ITEMS ; ++i)
+ 		m_CounterItems[i].Reset();
+ 
+ 	//reset active barrel
+@@ -2721,7 +2725,8 @@
+ void CHudMgr::InitNormalCounter	(WEAPON* pNewWeapon)
+ {
+ 	//clean up the old counter items
+-	for(int i=0; i<MAX_COUNTER_ITEMS ; ++i)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i<MAX_COUNTER_ITEMS ; ++i)
+ 		m_CounterItems[i].Reset();
+ 
+ 	//get the barrel info
+diff -ruN --binary a/AVP2/ClientShellDLL/InterfaceMgr.cpp b/AVP2/ClientShellDLL/InterfaceMgr.cpp
+--- a/AVP2/ClientShellDLL/InterfaceMgr.cpp	2026-11-05 14:38:00.830361900 -0300
++++ b/AVP2/ClientShellDLL/InterfaceMgr.cpp	2026-11-05 14:38:08.456092000 -0300
+@@ -204,7 +204,8 @@
+ 	memset(m_hScreenShow, 0, 5*sizeof(HSURFACE));
+ #endif
+ 
+-	for (int i =0; i < NUM_OVERLAY_MASKS; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < NUM_OVERLAY_MASKS; i++)
+ 	{
+ 		hOverlays[i] = DNULL;
+ 		g_vOverlayScaleMult[i] = 1.0f;
+@@ -4119,9 +4120,9 @@
+     g_pLTClient->SetCameraRect (g_pGameClientShell->GetInterfaceCamera(), LTTRUE, 0, 0, dwWidth, dwHeight);
+ 
+ 	//reset all the camera manager camera rects
+-	g_pCameraMgr->SetCameraRect( g_pGameClientShell->GetPlayerCamera(),		LTRect(0,0,0,0), LTTRUE);
+-	g_pCameraMgr->SetCameraRect( g_pGameClientShell->GetCinematicCamera(),	LTRect(0,0,0,0), LTTRUE);
+-	g_pCameraMgr->SetCameraRect( g_pGameClientShell->Get3rdPersonCamera(),	LTRect(0,0,0,0), LTTRUE);
++	g_pCameraMgr->SetCameraRect( g_pGameClientShell->GetPlayerCamera(),		AVP360_LV(LTRect(0,0,0,0)), LTTRUE);
++	g_pCameraMgr->SetCameraRect( g_pGameClientShell->GetCinematicCamera(),	AVP360_LV(LTRect(0,0,0,0)), LTTRUE);
++	g_pCameraMgr->SetCameraRect( g_pGameClientShell->Get3rdPersonCamera(),	AVP360_LV(LTRect(0,0,0,0)), LTTRUE);
+ 
+ 	//new for AvP3
+ 	ReloadHUD(m_stats.GetCurrentLayout(), LTTRUE);
+diff -ruN --binary a/AVP2/ClientShellDLL/LayoutMgr.cpp b/AVP2/ClientShellDLL/LayoutMgr.cpp
+--- a/AVP2/ClientShellDLL/LayoutMgr.cpp	2026-11-05 14:38:00.600581400 -0300
++++ b/AVP2/ClientShellDLL/LayoutMgr.cpp	2026-11-05 14:38:08.396703200 -0300
+@@ -356,7 +356,7 @@
+ 	strncpy(szStyle, (char*)(LPCSTR)str, sizeof(szStyle));
+ 
+ 
+-	vPos = buteMgr.GetVector(aTagName, LO_CHAR_POS, CAVector(0.0,0.0,0.0));
++	vPos = buteMgr.GetVector(aTagName, LO_CHAR_POS, AVP360_LV(CAVector(0.0,0.0,0.0)));
+ 	fScale = (LTFLOAT)buteMgr.GetDouble(aTagName, LO_CHAR_SCALE, 1.0);
+ 	fRot = (LTFLOAT)buteMgr.GetDouble(aTagName, LO_CHAR_ROT, 1.0);
+ 
+@@ -649,14 +649,14 @@
+ 
+ DIntPt CLayoutMgr::GetPoint(const char *pTag,const char *pAttribute)
+ {
+-	CPoint tmp = m_buteMgr.GetPoint(pTag, pAttribute, CPoint(0,0));
++	CPoint tmp = m_buteMgr.GetPoint(pTag, pAttribute, AVP360_LV(CPoint(0,0)));
+ 	DIntPt pt(tmp.x,tmp.y);
+ 	return pt;
+ }
+ 
+ DRect CLayoutMgr::GetRect(const char *pTag,const char *pAttribute)
+ {
+-	CRect tmp = m_buteMgr.GetRect(pTag, pAttribute, CRect(0,0,0,0) );
++	CRect tmp = m_buteMgr.GetRect(pTag, pAttribute, AVP360_LV(CRect(0,0,0,0)));
+ 	DRect rect (tmp.left,tmp.top,tmp.right,tmp.bottom);
+ 	return rect;
+ 
+@@ -2560,14 +2560,14 @@
+ 
+ LTIntPt CLayoutMgr::GetPoint(char *pTag,char *pAttribute)
+ {
+-	CPoint tmp = m_buteMgr.GetPoint(pTag, pAttribute, CPoint(0,0));
++	CPoint tmp = m_buteMgr.GetPoint(pTag, pAttribute, AVP360_LV(CPoint(0,0)));
+     LTIntPt pt(tmp.x,tmp.y);
+ 	return pt;
+ }
+ 
+ LTRect CLayoutMgr::GetRect(char *pTag,char *pAttribute)
+ {
+-	CRect tmp = m_buteMgr.GetRect(pTag, pAttribute, CRect(0,0,0,0) );
++	CRect tmp = m_buteMgr.GetRect(pTag, pAttribute, AVP360_LV(CRect(0,0,0,0)));
+     LTRect rect(tmp.left,tmp.top,tmp.right,tmp.bottom);
+ 	return rect;
+ 
+diff -ruN --binary a/AVP2/ClientShellDLL/LTDecisionWnd.cpp b/AVP2/ClientShellDLL/LTDecisionWnd.cpp
+--- a/AVP2/ClientShellDLL/LTDecisionWnd.cpp	2026-11-05 14:38:03.081264200 -0300
++++ b/AVP2/ClientShellDLL/LTDecisionWnd.cpp	2026-11-05 14:38:07.431611300 -0300
+@@ -306,7 +306,8 @@
+ 		return FALSE;
+ 
+ 	// Term the decision windows
+-	for(int i=0;i<MAX_DECISIONS;i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0;i<MAX_DECISIONS;i++)
+ 	{
+ 		m_DecisionWnds[i].SetText(NULL);
+ 	}
+diff -ruN --binary a/AVP2/ClientShellDLL/MessageMgr.cpp b/AVP2/ClientShellDLL/MessageMgr.cpp
+--- a/AVP2/ClientShellDLL/MessageMgr.cpp	2026-11-05 14:38:01.815539500 -0300
++++ b/AVP2/ClientShellDLL/MessageMgr.cpp	2026-11-05 14:38:07.576350800 -0300
+@@ -940,7 +940,8 @@
+ 
+ 
+ 			// Go through each message and calculate the extents
+-			for(int i = 0; i < nMessages; i++)
++			int i; // avp360: escopo de for do VC6
++			for (i = 0; i < nMessages; i++)
+ 			{
+ 				int nIndex = nFirst + i;
+ 
+diff -ruN --binary a/AVP2/ClientShellDLL/MotionDetector.cpp b/AVP2/ClientShellDLL/MotionDetector.cpp
+--- a/AVP2/ClientShellDLL/MotionDetector.cpp	2026-11-05 14:38:01.434391500 -0300
++++ b/AVP2/ClientShellDLL/MotionDetector.cpp	2026-11-05 14:38:07.593614800 -0300
+@@ -132,7 +132,8 @@
+ 	//creat my name
+ 	g_pLayoutMgr->GetGridSurfaceName(s_aSurfaceName, 60);
+ 
+-	for(uint32 i=0 ; i<m_nGridSurfaces ; i++)
++	uint32 i; // avp360: escopo de for do VC6
++	for (i =0 ; i<m_nGridSurfaces ; i++)
+ 	{
+ 		char	aTemp[60];
+ 		//parse the name
+diff -ruN --binary a/AVP2/ClientShellDLL/MultiplayerClientMgr.cpp b/AVP2/ClientShellDLL/MultiplayerClientMgr.cpp
+--- a/AVP2/ClientShellDLL/MultiplayerClientMgr.cpp	2026-11-05 14:38:02.186704800 -0300
++++ b/AVP2/ClientShellDLL/MultiplayerClientMgr.cpp	2026-11-05 14:38:07.642921200 -0300
+@@ -563,7 +563,8 @@
+ 
+ 
+ 	// Free the team strings
+-	for(int i = 0; i < MAX_TEAMS + 1; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i = 0; i < MAX_TEAMS + 1; i++)
+ 	{
+ 		if(m_szTeams[i])
+ 		{
+@@ -4107,7 +4108,8 @@
+ 
+ 
+ 	// Go through the list and check what teams exist
+-	for(int i = 0; i < MAX_CLIENTS; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i = 0; i < MAX_CLIENTS; i++)
+ 	{
+ 		if(m_ClientData[i].m_nClientID)
+ 		{
+@@ -4396,7 +4398,8 @@
+ 
+ 	hRead->ReadByteFL(m_nPlayerLimit);
+ 
+-	for(uint8 i = 0; i < MAX_TEAMS; i++)
++	uint8 i; // avp360: escopo de for do VC6
++	for (i = 0; i < MAX_TEAMS; i++)
+ 	{
+ 		hRead->ReadByteFL(m_nTeamLimits[i]);
+ 		m_TeamData[i].m_nFrags = (int16)hRead->ReadWord();
+diff -ruN --binary a/AVP2/ClientShellDLL/PerformanceMgr.cpp b/AVP2/ClientShellDLL/PerformanceMgr.cpp
+--- a/AVP2/ClientShellDLL/PerformanceMgr.cpp	2026-11-05 14:38:02.198215500 -0300
++++ b/AVP2/ClientShellDLL/PerformanceMgr.cpp	2026-11-05 14:38:08.484694300 -0300
+@@ -355,7 +355,7 @@
+ 				char *pName = strtok(file.name,".");
+ 				SAFE_STRCPY(pCfg->szName,pName);
+ 
+-				std::string str = m_buteMgr.GetString("General","Name");
++				std::string str = (const char *)m_buteMgr.GetString("General","Name");
+ 				SAFE_STRCPY(pCfg->szNiceName,str.c_str());
+ 
+ 				for (int i = 0; i < kNumSettings; i++)
+@@ -431,9 +431,11 @@
+ 	if(nGroups > kNumGroups)
+ 		nGroups = kNumGroups;
+ 
+-	for (int level = 0; level < 5; level++)
++	int level; // avp360: escopo de for do VC6
++	for (level = 0; level < 5; level++)
+ 	{
+-		for (int grp = 0; grp < nGroups; grp++)
++		int grp; // avp360: escopo de for do VC6
++		for (grp = 0; grp < nGroups; grp++)
+ 		{
+ 			if (pOffsetArray[grp] != sDetailGroups[grp].nSetting[level])
+ 				break;
+diff -ruN --binary a/AVP2/ClientShellDLL/PlayerStats.cpp b/AVP2/ClientShellDLL/PlayerStats.cpp
+--- a/AVP2/ClientShellDLL/PlayerStats.cpp	2026-11-05 14:38:03.742384000 -0300
++++ b/AVP2/ClientShellDLL/PlayerStats.cpp	2026-11-05 14:38:07.830252900 -0300
+@@ -278,7 +278,8 @@
+ 	UpdateArmor(0);
+ 
+ 	int nNumAmmoPools = g_pWeaponMgr->GetNumAmmoPools();
+-	for (DBYTE i = 0; i < nNumAmmoPools; i++)
++	DBYTE i; // avp360: escopo de for do VC6
++	for (i = 0; i < nNumAmmoPools; i++)
+ 	{
+ 		UpdateAmmo(i, 0);
+ 	}
+@@ -1484,7 +1485,8 @@
+ 
+ 	int nNumAmmoPoolTypes = g_pWeaponMgr->GetNumAmmoPools();
+ 	AMMO_POOL* pPool = LTNULL;
+-	for (DBYTE i = 0; i < nNumAmmoPoolTypes; i++)
++	DBYTE i; // avp360: escopo de for do VC6
++	for (i = 0; i < nNumAmmoPoolTypes; i++)
+ 	{
+ 		pPool = g_pWeaponMgr->GetAmmoPool(i);
+ 
+@@ -1552,7 +1554,8 @@
+ 
+ 	int nNumAmmoPools = g_pWeaponMgr->GetNumAmmoPools();
+ 	AMMO_POOL* pPool = LTNULL;
+-	for (DBYTE i = 0; i < nNumAmmoPools; i++)
++	DBYTE i; // avp360: escopo de for do VC6
++	for (i = 0; i < nNumAmmoPools; i++)
+ 	{
+ 		pPool = g_pWeaponMgr->GetAmmoPool(i);
+ 
+diff -ruN --binary a/AVP2/ClientShellDLL/PVFXMgr.cpp b/AVP2/ClientShellDLL/PVFXMgr.cpp
+--- a/AVP2/ClientShellDLL/PVFXMgr.cpp	2026-11-05 14:38:02.775397500 -0300
++++ b/AVP2/ClientShellDLL/PVFXMgr.cpp	2026-11-05 14:38:07.911436100 -0300
+@@ -33,7 +33,8 @@
+ 
+ 	// Set up arrays...
+ 
+-	for (int i=0; i < PVFX_MAX_SCALE_FX; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < PVFX_MAX_SCALE_FX; i++)
+ 	{
+ 		m_ScaleFX[i].pFX = &(m_prvtScaleFX[i]);
+ 	}
+@@ -89,7 +90,8 @@
+ 		{
+ 			// Add the sounds...
+ 
+-			for (int j=0; j < pFX->nNumSoundFX; j++)
++			int j; // avp360: escopo de for do VC6
++			for (j =0; j < pFX->nNumSoundFX; j++)
+ 			{
+ 				AddSoundFX(g_pFXButeMgr->GetSoundFX(pFX->aSoundFXTypes[j]),
+ 					pFX->szName);
+@@ -139,7 +141,8 @@
+ {
+     HOBJECT hFX = LTNULL;
+ 
+-	for (int i=0; i < PVFX_MAX_SCALE_FX; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < PVFX_MAX_SCALE_FX; i++)
+ 	{
+ 		hFX = m_ScaleFX[i].pFX->GetObject();
+ 		if (hFX)
+@@ -335,7 +338,8 @@
+ 	// to NULL because these pointers point into our m_prvtXXX static special
+ 	// fx arrays (i.e., these pointers are always valid)...
+ 
+-	for (int i=0; i < PVFX_MAX_SCALE_FX; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < PVFX_MAX_SCALE_FX; i++)
+ 	{
+ 		m_ScaleFX[i].Term();
+ 	}
+@@ -412,7 +416,8 @@
+ 
+ 	// Update all the used scale fx...
+ 
+-	for (int i=0; i < PVFX_MAX_SCALE_FX; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < PVFX_MAX_SCALE_FX; i++)
+ 	{
+ 		if (m_ScaleFX[i].bUsed && m_ScaleFX[i].hSocket != INVALID_MODEL_SOCKET)
+ 		{
+@@ -503,7 +508,8 @@
+ 
+ 	// Hide/Show all scale fx...
+ 
+-	for (int i=0; i < PVFX_MAX_SCALE_FX; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < PVFX_MAX_SCALE_FX; i++)
+ 	{
+ 		if (m_ScaleFX[i].pName && m_ScaleFX[i].bUsed)
+ 		{
+@@ -565,7 +571,8 @@
+ 
+ 	// Hide/Show all scale fx...
+ 
+-	for (int i=0; i < PVFX_MAX_SCALE_FX; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < PVFX_MAX_SCALE_FX; i++)
+ 	{
+ 		if (m_ScaleFX[i].pName && m_ScaleFX[i].bUsed)
+ 		{
+@@ -610,7 +617,8 @@
+ 
+ 	// Update all the used scale fx...
+ 
+-	for (int i=0; i < PVFX_MAX_SCALE_FX; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < PVFX_MAX_SCALE_FX; i++)
+ 	{
+ 		if (m_ScaleFX[i].bUsed)
+ 		{
+diff -ruN --binary a/AVP2/ClientShellDLL/ViewModeMGR.cpp b/AVP2/ClientShellDLL/ViewModeMGR.cpp
+--- a/AVP2/ClientShellDLL/ViewModeMGR.cpp	2026-11-05 14:38:01.910183200 -0300
++++ b/AVP2/ClientShellDLL/ViewModeMGR.cpp	2026-11-05 14:38:08.268501800 -0300
+@@ -566,7 +566,8 @@
+ 
+ 
+ 	// First time turns off the old one
+-	for (ViewModeData::StarLightList::iterator iter = data->m_StarLightList.begin(); 
++	ViewModeData::StarLightList::iterator iter; // avp360: escopo de for do VC6
++	for (iter = data->m_StarLightList.begin(); 
+ 		iter != data->m_StarLightList.end(); ++iter)
+ 	{
+ 		(*iter)->SetMode(mode);
+diff -ruN --binary a/AVP2/ClientShellDLL/VisionModeButeMGR.cpp b/AVP2/ClientShellDLL/VisionModeButeMGR.cpp
+--- a/AVP2/ClientShellDLL/VisionModeButeMGR.cpp	2026-11-05 14:38:00.451224600 -0300
++++ b/AVP2/ClientShellDLL/VisionModeButeMGR.cpp	2026-11-05 14:38:08.401759500 -0300
+@@ -158,7 +158,7 @@
+ 	while (m_buteMgr.Exist(tagName.c_str()))
+ 	{
+ 		// Read the name
+-		std::string name = m_buteMgr.GetString(tagName.c_str(), VISION_SET_NAME.c_str());
++		std::string name = (const char *)m_buteMgr.GetString(tagName.c_str(), VISION_SET_NAME.c_str());
+ 
+ 		// Set up for next while loop
+ 		int view = 0;
+@@ -187,13 +187,13 @@
+ 	while (m_buteMgr.Exist(tagName.c_str()))
+ 	{
+ 		// Read the name
+-		std::string name = m_buteMgr.GetString(tagName.c_str(), VISION_MODE_NAME.c_str());
++		std::string name = (const char *)m_buteMgr.GetString(tagName.c_str(), VISION_MODE_NAME.c_str());
+ 		// Make a struct for the data
+ 		MasterVisionMode masterVision;
+ 
+ 		// Fill 'er up
+-		masterVision.m_DefaultTexState = m_buteMgr.GetString(tagName.c_str(), DEFAULT_TEX_STATE.c_str());
+-		masterVision.m_LightState = m_buteMgr.GetString(tagName.c_str(), LIGHT_STATE.c_str());
++		masterVision.m_DefaultTexState = (const char *)m_buteMgr.GetString(tagName.c_str(), DEFAULT_TEX_STATE.c_str());
++		masterVision.m_LightState = (const char *)m_buteMgr.GetString(tagName.c_str(), LIGHT_STATE.c_str());
+ 
+ 		masterVision.m_TargetHumans		= (LTBOOL)m_buteMgr.GetInt(tagName.c_str(), TARGET_HUMAN.c_str());
+ 		masterVision.m_TargetAliens		= (LTBOOL)m_buteMgr.GetInt(tagName.c_str(), TARGET_ALIEN.c_str());
+@@ -241,7 +241,7 @@
+ 	while (m_buteMgr.Exist(tagName.c_str()))
+ 	{
+ 		// Read the name
+-		std::string name = m_buteMgr.GetString(tagName.c_str(), TEXTURE_STATE_NAME.c_str());
++		std::string name = (const char *)m_buteMgr.GetString(tagName.c_str(), TEXTURE_STATE_NAME.c_str());
+ 
+ 		// Set up for next while loop
+ 		int state = 0;
+@@ -289,7 +289,7 @@
+ 	while (m_buteMgr.Exist(tagName.c_str()))
+ 	{
+ 		// Read the name
+-		std::string name = m_buteMgr.GetString(tagName.c_str(), LIGHT_STATE_NAME.c_str());
++		std::string name = (const char *)m_buteMgr.GetString(tagName.c_str(), LIGHT_STATE_NAME.c_str());
+ 
+ 		// Set up for next while loop
+ 		int state = 0;
+diff -ruN --binary a/AVP2/ClientShellDLL/WeaponChooser.cpp b/AVP2/ClientShellDLL/WeaponChooser.cpp
+--- a/AVP2/ClientShellDLL/WeaponChooser.cpp	2026-11-05 14:38:00.363099500 -0300
++++ b/AVP2/ClientShellDLL/WeaponChooser.cpp	2026-11-05 14:38:08.324376100 -0300
+@@ -267,7 +267,8 @@
+ 		
+ 	g_pClientDE->SetSurfaceAlpha(m_ahWeaponSurf[nWepIndex],1.0f);
+ 
+-	for(DBYTE i=0 ; i<m_nMaxWeapons ; i++)
++	DBYTE i; // avp360: escopo de for do VC6
++	for (i =0 ; i<m_nMaxWeapons ; i++)
+ 	{
+ 		WEAPON* pWep = g_pWeaponMgr->GetWeapon(m_pPlayerStats->GetWeaponFromSet(i));
+ 
+@@ -337,7 +338,8 @@
+ 	
+ 	WEAPON* pWep = g_pWeaponMgr->GetWeapon(m_pPlayerStats->GetWeaponFromSet(m_nCurWeapon));
+ 	
+-	for(int i=m_nCurWeapon; pWep && i<=(int)m_nLastWeapon && !m_pPlayerStats->HaveWeapon(pWep->nId); i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =m_nCurWeapon; pWep && i<=(int)m_nLastWeapon && !m_pPlayerStats->HaveWeapon(pWep->nId); i++)
+ 	{
+ 		pWep = g_pWeaponMgr->GetWeapon(m_pPlayerStats->GetWeaponFromSet(i+1));
+ 	}
+@@ -364,7 +366,8 @@
+ 	
+ 	WEAPON* pWep = g_pWeaponMgr->GetWeapon(m_pPlayerStats->GetWeaponFromSet(m_nCurWeapon));
+ 	
+-	for(int i=m_nCurWeapon; pWep && i>(int)m_nFirstWeapon && !m_pPlayerStats->HaveWeapon(pWep->nId); i--)
++	int i; // avp360: escopo de for do VC6
++	for (i =m_nCurWeapon; pWep && i>(int)m_nFirstWeapon && !m_pPlayerStats->HaveWeapon(pWep->nId); i--)
+ 	{
+ 		pWep = g_pWeaponMgr->GetWeapon(m_pPlayerStats->GetWeaponFromSet(i-1));
+ 	}
+@@ -391,7 +394,8 @@
+ 	}
+ 	
+ 	// Need to make sure our list has not changed.
+-	for(DBYTE i=0 ; i<m_nMaxWeapons ; i++)
++	DBYTE i; // avp360: escopo de for do VC6
++	for (i =0 ; i<m_nMaxWeapons ; i++)
+ 	{
+ 		WEAPON* pWep = g_pWeaponMgr->GetWeapon(m_pPlayerStats->GetWeaponFromSet(i));
+ 		
+@@ -879,7 +883,8 @@
+ 		
+ 	g_pClientDE->SetSurfaceAlpha(m_ahWeaponSurf[nWepIndex],1.0f);
+ 
+-	for(DBYTE i=0 ; i<m_nMaxWeapons ; i++)
++	DBYTE i; // avp360: escopo de for do VC6
++	for (i =0 ; i<m_nMaxWeapons ; i++)
+ 	{
+ 		WEAPON* pWep = g_pWeaponMgr->GetWeapon(m_pPlayerStats->GetWeaponFromSet(i));
+ 
+@@ -950,7 +955,8 @@
+ 	
+ 	WEAPON* pWep = g_pWeaponMgr->GetWeapon(m_pPlayerStats->GetWeaponFromSet(m_nCurWeapon));
+ 
+-	for(int i=m_nCurWeapon; pWep && i<=(int)m_nLastWeapon && !m_pPlayerStats->HaveWeapon(pWep->nId); i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =m_nCurWeapon; pWep && i<=(int)m_nLastWeapon && !m_pPlayerStats->HaveWeapon(pWep->nId); i++)
+ 	{
+ 		pWep = g_pWeaponMgr->GetWeapon(m_pPlayerStats->GetWeaponFromSet(i+1));
+ 	}
+@@ -977,7 +983,8 @@
+ 	
+ 	WEAPON* pWep = g_pWeaponMgr->GetWeapon(m_pPlayerStats->GetWeaponFromSet(m_nCurWeapon));
+ 
+-	for(int i=m_nCurWeapon; pWep && i>(int)m_nFirstWeapon && !m_pPlayerStats->HaveWeapon(pWep->nId); i--)
++	int i; // avp360: escopo de for do VC6
++	for (i =m_nCurWeapon; pWep && i>(int)m_nFirstWeapon && !m_pPlayerStats->HaveWeapon(pWep->nId); i--)
+ 	{
+ 		pWep = g_pWeaponMgr->GetWeapon(m_pPlayerStats->GetWeaponFromSet(i-1));
+ 	}
+@@ -1004,7 +1011,8 @@
+ 	}
+ 
+ 	// Need to make sure our list has not changed.
+-	for(DBYTE i=0 ; i<m_nMaxWeapons ; i++)
++	DBYTE i; // avp360: escopo de for do VC6
++	for (i =0 ; i<m_nMaxWeapons ; i++)
+ 	{
+ 		WEAPON* pWep = g_pWeaponMgr->GetWeapon(m_pPlayerStats->GetWeaponFromSet(i));
+ 
+diff -ruN --binary a/AVP2/ClientShellDLL/WeaponFX.cpp b/AVP2/ClientShellDLL/WeaponFX.cpp
+--- a/AVP2/ClientShellDLL/WeaponFX.cpp	2026-11-05 14:38:02.845710900 -0300
++++ b/AVP2/ClientShellDLL/WeaponFX.cpp	2026-11-05 14:38:08.406764700 -0300
+@@ -1563,7 +1563,7 @@
+ 	if (fDistSqr < fRadius*fRadius)
+ 	{
+ 		vPos += vBulletDir;
+-		g_pClientSoundMgr->PlaySoundFromPos(vPos, "sounds\\weapons\\flyby.wav", 
++		g_pClientSoundMgr->PlaySoundFromPos(vPos, (char *)"sounds\\weapons\\flyby.wav", 
+ 			g_cvarFlyBySoundRadius.GetFloat(), SOUNDPRIORITY_MISC_LOW);
+ 	}
+ }
+diff -ruN --binary a/AVP2/ClientShellDLL/WeaponModel.cpp b/AVP2/ClientShellDLL/WeaponModel.cpp
+--- a/AVP2/ClientShellDLL/WeaponModel.cpp	2026-11-05 14:38:00.486949400 -0300
++++ b/AVP2/ClientShellDLL/WeaponModel.cpp	2026-11-05 14:38:08.354337800 -0300
+@@ -161,7 +161,8 @@
+ 
+ 	m_fNextIdleTime			= 0.0f;
+ 
+-	for (int i=0; i < WM_MAX_FIRE_ANIS; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < WM_MAX_FIRE_ANIS; i++)
+ 	{
+ 		m_nFireAnis[i] = INVALID_ANI;
+ 	}
+@@ -430,7 +431,8 @@
+ 
+ //	m_hLoopSound			= LTNULL;
+ 
+-	for (int i=0; i < WM_MAX_FIRE_ANIS; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < WM_MAX_FIRE_ANIS; i++)
+ 	{
+ 		m_nFireAnis[i] = INVALID_ANI;
+ 	}
+@@ -497,7 +499,8 @@
+ 	char buf[30];
+ 
+ 	//get idle animation indicies
+-	for (int i=0; i < WM_MAX_IDLE_ANIS; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < WM_MAX_IDLE_ANIS; i++)
+ 	{
+ 		sprintf(buf, "Idle%d", i);
+ 		m_nIdleAnis[i] = g_pInterface->GetAnimIndex(m_hObject, buf);
+@@ -4999,7 +5002,8 @@
+ {
+ 	if (dwAni == INVALID_ANI) return LTFALSE;
+ 
+-	for (int i=0; i < WM_MAX_FIRE_ANIS; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < WM_MAX_FIRE_ANIS; i++)
+ 	{
+ 		if (m_nFireAnis[i] == dwAni)
+ 		{
+@@ -5229,7 +5233,8 @@
+ {
+ 	if (dwAni == INVALID_ANI) return LTFALSE;
+ 
+-	for (int i=1; i < WM_MAX_IDLE_ANIS; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =1; i < WM_MAX_IDLE_ANIS; i++)
+ 	{
+ 		if (m_nIdleAnis[i] == dwAni)
+ 		{
+diff -ruN --binary a/AVP2/ObjectDLL/AIAnimButeMgr.cpp b/AVP2/ObjectDLL/AIAnimButeMgr.cpp
+--- a/AVP2/ObjectDLL/AIAnimButeMgr.cpp	2026-11-05 14:37:54.470140500 -0300
++++ b/AVP2/ObjectDLL/AIAnimButeMgr.cpp	2026-11-05 14:38:11.322559900 -0300
+@@ -29,7 +29,7 @@
+ 	if( !pStr )
+ 		return;
+ 
+-	std::transform(pStr->begin(), pStr->end(), pStr->begin(), tolower);
++	std::transform(pStr->begin(), pStr->end(), pStr->begin(), ::tolower);
+ }
+ 
+ 
+diff -ruN --binary a/AVP2/ObjectDLL/AI.cpp b/AVP2/ObjectDLL/AI.cpp
+--- a/AVP2/ObjectDLL/AI.cpp	2026-11-05 14:37:58.417736000 -0300
++++ b/AVP2/ObjectDLL/AI.cpp	2026-11-05 14:38:11.412276200 -0300
+@@ -139,23 +139,23 @@
+ 
+ 
+ #define ADD_GOAL(number, group) \
+-		ADD_STRINGPROP_FLAG_HELP(GoalType_##number##, const_cast<char*>(g_szNone), (group) | PF_DYNAMICLIST, "Type of goal.") \
+-		ADD_OBJECTPROP_FLAG_HELP(Link_##number##, "", group, "Link to an object used by the goal (can be null).") \
+-		ADD_STRINGPROP_FLAG_HELP(Parameters_##number##, "", group, "Other parameters for goal (ie. TARGET=Player).")
++		ADD_STRINGPROP_FLAG_HELP(GoalType_##number, const_cast<char*>(g_szNone), (group) | PF_DYNAMICLIST, "Type of goal.") \
++		ADD_OBJECTPROP_FLAG_HELP(Link_##number, "", group, "Link to an object used by the goal (can be null).") \
++		ADD_STRINGPROP_FLAG_HELP(Parameters_##number, "", group, "Other parameters for goal (ie. TARGET=Player).")
+ 
+ /*
+-		ADD_STRINGPROP_FLAG_HELP(GoalName_##number##, "Goal_"#number, group, "Unique name for goal.") \
+-		ADD_REALPROP_FLAG_HELP(BidValue_##number##, 0.0f, group, "Bid (priority) of goal.") \
++		ADD_STRINGPROP_FLAG_HELP(GoalName_##number, "Goal_"#number, group, "Unique name for goal.") \
++		ADD_REALPROP_FLAG_HELP(BidValue_##number, 0.0f, group, "Bid (priority) of goal.") \
+ */
+ 
+ #define ADD_GOAL_DEFAULTS(number, group, type, priority) \
+-		ADD_STRINGPROP_FLAG_HELP(GoalType_##number##, type, (group) | PF_DYNAMICLIST, "Type of goal.") \
+-		ADD_OBJECTPROP_FLAG_HELP(Link_##number##, "", group, "Link to an object used by the goal (can be null).") \
+-		ADD_STRINGPROP_FLAG_HELP(Parameters_##number##, "", group, "Other parameters for goal (ie. TARGET=Player).")
++		ADD_STRINGPROP_FLAG_HELP(GoalType_##number, type, (group) | PF_DYNAMICLIST, "Type of goal.") \
++		ADD_OBJECTPROP_FLAG_HELP(Link_##number, "", group, "Link to an object used by the goal (can be null).") \
++		ADD_STRINGPROP_FLAG_HELP(Parameters_##number, "", group, "Other parameters for goal (ie. TARGET=Player).")
+ 
+ /*	   
+-		ADD_STRINGPROP_FLAG_HELP(GoalName_##number##, "Goal_"#number, group, "Unique name for goal.") \
+-		ADD_REALPROP_FLAG_HELP(BidValue_##number##, priority, group, "Bid (priority) of goal.") \
++		ADD_STRINGPROP_FLAG_HELP(GoalName_##number, "Goal_"#number, group, "Unique name for goal.") \
++		ADD_REALPROP_FLAG_HELP(BidValue_##number, priority, group, "Bid (priority) of goal.") \
+ */
+ 
+ // Define our properties (what is available in DEdit)...
+@@ -2026,7 +2026,7 @@
+ 				LTVector vUp = GetUp();
+ 				g_pMathLT->AlignRotation(rRot, vDest, vUp);
+ #else
+-				g_pMathLT->AlignRotation( rRot, const_cast<LTVector&>(vDest - GetPosition()), const_cast<LTVector&>(GetUp()) );
++				g_pMathLT->AlignRotation( rRot, AVP360_LV(vDest - GetPosition()), AVP360_LV(GetUp()) );
+ #endif
+ 				m_cmMovement.SetRot(rRot);
+ 			}
+@@ -5050,7 +5050,7 @@
+ 
+ 	if( facing_direction.MagSqr() > 0.001f )
+ 	{
+-		g_pMathLT->AlignRotation(rRot, facing_direction, const_cast<LTVector&>(my_up) );
++		g_pMathLT->AlignRotation(rRot, facing_direction, AVP360_LV(my_up) );
+ 		m_cmMovement.SetRot(rRot);
+ 	}
+ 
+@@ -6522,7 +6522,7 @@
+ 		pMsg->WriteByte(SFX_CHARACTER_ID);
+ 		pMsg->WriteObject(m_hObject);
+ 		pMsg->WriteByte(CFX_NODECONTROL_HEAD_FOLLOW_POS);
+-		pMsg->WriteVector(const_cast<LTVector&>(vPos));
++		pMsg->WriteVector(AVP360_LV(vPos));
+ 		pMsg->WriteHString(LTString("Head_node"));
+ 		pMsg->WriteByte( TRUE );
+ 
+@@ -6687,7 +6687,7 @@
+ 				vAlignDir = vNormal.Cross( GetUp() );
+ 			}
+ 
+-			g_pLTServer->GetMathLT()->AlignRotation(rRot, vAlignDir, const_cast<LTVector&>(vNormal) );
++			g_pLTServer->GetMathLT()->AlignRotation(rRot, vAlignDir, AVP360_LV(vNormal) );
+ 			m_cmMovement.SetRot(rRot);
+ 
+ 			bMoveObjectToFloor = LTFALSE;
+@@ -6898,7 +6898,7 @@
+ 		LTRotation rEye = GetEyeRotation();
+ 		g_pMathLT->InterpolateRotation(rRot, rAim, rEye, (fTimeDiff - fMaxFollowAimTime)/fInterpolationTime);
+ #else
+-		g_pMathLT->InterpolateRotation(rRot,const_cast<LTRotation&>(GetAimRotation()),const_cast<LTRotation&>(GetEyeRotation()), (fTimeDiff - fMaxFollowAimTime)/fInterpolationTime );
++		g_pMathLT->InterpolateRotation(rRot,AVP360_LV(GetAimRotation()),AVP360_LV(GetEyeRotation()), (fTimeDiff - fMaxFollowAimTime)/fInterpolationTime );
+ #endif
+ 		return rRot;
+ 	}
+@@ -6944,7 +6944,7 @@
+ //	{
+ //		// Do a linear interpolation in LithTech's backwards way.
+ //		LTRotation rRot;
+-//		g_pMathLT->InterpolateRotation(rRot,const_cast<LTRotation&>(GetAimRotation()),const_cast<LTRotation&>(GetEyeRotation()), (fTimeDiff - fMaxFollowAimTime)/fInterpolationTime );
++//		g_pMathLT->InterpolateRotation(rRot,AVP360_LV(GetAimRotation()),AVP360_LV(GetEyeRotation()), (fTimeDiff - fMaxFollowAimTime)/fInterpolationTime );
+ //	}
+ 
+ 	HMESSAGEWRITE hMessage = g_pLTServer->StartMessage(LTNULL, MID_SFX_MESSAGE);
+@@ -7746,7 +7746,7 @@
+ 	vNewForward -= vNormal*vNormal.Dot(vNewForward);
+ 
+ 	LTRotation rDest;
+-	g_pLTServer->GetMathLT()->AlignRotation(rDest, vNewForward, const_cast<LTVector&>(vNormal) );
++	g_pLTServer->GetMathLT()->AlignRotation(rDest, vNewForward, AVP360_LV(vNormal) );
+ 
+ 	m_cmMovement.SetStart( m_cmMovement.GetPos(),  m_cmMovement.GetRot() );
+ 	m_cmMovement.SetDestination( vDest, rDest );
+diff -ruN --binary a/AVP2/ObjectDLL/AIRykov.cpp b/AVP2/ObjectDLL/AIRykov.cpp
+--- a/AVP2/ObjectDLL/AIRykov.cpp	2026-11-05 14:37:54.922219900 -0300
++++ b/AVP2/ObjectDLL/AIRykov.cpp	2026-11-05 14:38:11.427789300 -0300
+@@ -20,9 +20,9 @@
+ 
+ 
+ #define ADD_GOAL_DEFAULTS(number, group, type, priority) \
+-		ADD_STRINGPROP_FLAG_HELP(GoalType_##number##, type, (group) | PF_DYNAMICLIST, "Type of goal.") \
+-		ADD_OBJECTPROP_FLAG_HELP(Link_##number##, "", group, "Link to an object used by the goal (can be null).") \
+-		ADD_STRINGPROP_FLAG_HELP(Parameters_##number##, "", group, "Other parameters for goal (ie. TARGET=Player).")
++		ADD_STRINGPROP_FLAG_HELP(GoalType_##number, type, (group) | PF_DYNAMICLIST, "Type of goal.") \
++		ADD_OBJECTPROP_FLAG_HELP(Link_##number, "", group, "Link to an object used by the goal (can be null).") \
++		ADD_STRINGPROP_FLAG_HELP(Parameters_##number, "", group, "Other parameters for goal (ie. TARGET=Player).")
+ 
+ BEGIN_CLASS(AIRykov)
+ 
+diff -ruN --binary a/AVP2/ObjectDLL/AIRykovExosuit.cpp b/AVP2/ObjectDLL/AIRykovExosuit.cpp
+--- a/AVP2/ObjectDLL/AIRykovExosuit.cpp	2026-11-05 14:37:59.272578100 -0300
++++ b/AVP2/ObjectDLL/AIRykovExosuit.cpp	2026-11-05 14:38:11.337073000 -0300
+@@ -24,9 +24,9 @@
+ 
+ 
+ #define ADD_GOAL_DEFAULTS(number, group, type, priority) \
+-		ADD_STRINGPROP_FLAG_HELP(GoalType_##number##, type, (group) | PF_DYNAMICLIST, "Type of goal.") \
+-		ADD_OBJECTPROP_FLAG_HELP(Link_##number##, "", group, "Link to an object used by the goal (can be null).") \
+-		ADD_STRINGPROP_FLAG_HELP(Parameters_##number##, "", group, "Other parameters for goal (ie. TARGET=Player).")
++		ADD_STRINGPROP_FLAG_HELP(GoalType_##number, type, (group) | PF_DYNAMICLIST, "Type of goal.") \
++		ADD_OBJECTPROP_FLAG_HELP(Link_##number, "", group, "Link to an object used by the goal (can be null).") \
++		ADD_STRINGPROP_FLAG_HELP(Parameters_##number, "", group, "Other parameters for goal (ie. TARGET=Player).")
+ 
+ BEGIN_CLASS(AIRykovExosuit)
+ 
+diff -ruN --binary a/AVP2/ObjectDLL/AIVolume.cpp b/AVP2/ObjectDLL/AIVolume.cpp
+--- a/AVP2/ObjectDLL/AIVolume.cpp	2026-11-05 14:37:59.768337800 -0300
++++ b/AVP2/ObjectDLL/AIVolume.cpp	2026-11-05 14:38:11.329556500 -0300
+@@ -48,8 +48,8 @@
+ 	out << &box.GetCenter();
+ 	out << &box.GetDims();
+ #else
+-	out << box.GetCenter();
+-	out << box.GetDims();
++	out << AVP360_LV(box.GetCenter());
++	out << AVP360_LV(box.GetDims());
+ #endif
+ 	return out;
+ }
+diff -ruN --binary a/AVP2/ObjectDLL/Character.cpp b/AVP2/ObjectDLL/Character.cpp
+--- a/AVP2/ObjectDLL/Character.cpp	2026-11-05 14:37:57.321055300 -0300
++++ b/AVP2/ObjectDLL/Character.cpp	2026-11-05 14:38:11.397628600 -0300
+@@ -5115,7 +5115,7 @@
+ 
+ 	// Set function pointer for exosuit energy
+ #ifndef __LINUX
+-	fpUpdateExoEnergy = IsExosuit(m_cmMovement.GetCharacterButes()) ? UpdateExoEnergy : LTNULL;
++	fpUpdateExoEnergy = IsExosuit(m_cmMovement.GetCharacterButes()) ? &CCharacter::UpdateExoEnergy : LTNULL;
+ #else
+ 	if (IsExosuit(m_cmMovement.GetCharacterButes()))
+ 		fpUpdateExoEnergy = &CCharacter::UpdateExoEnergy;
+@@ -8908,7 +8908,7 @@
+ 
+ 	// Set function pointer for exosuit energy
+ #ifndef __LINUX
+-	fpUpdateExoEnergy = IsExosuit(m_cmMovement.GetCharacterButes()) ? UpdateExoEnergy : LTNULL;
++	fpUpdateExoEnergy = IsExosuit(m_cmMovement.GetCharacterButes()) ? &CCharacter::UpdateExoEnergy : LTNULL;
+ #else
+ 	if (IsExosuit(m_cmMovement.GetCharacterButes()))
+ 		fpUpdateExoEnergy = &CCharacter::UpdateExoEnergy;
+diff -ruN --binary a/AVP2/ObjectDLL/CinematicTrigger.cpp b/AVP2/ObjectDLL/CinematicTrigger.cpp
+--- a/AVP2/ObjectDLL/CinematicTrigger.cpp	2026-11-05 14:37:56.217182000 -0300
++++ b/AVP2/ObjectDLL/CinematicTrigger.cpp	2026-11-05 14:38:11.351641200 -0300
+@@ -32,18 +32,18 @@
+ CinematicTrigger::CinematicTriggerList CinematicTrigger::m_sCinematicTriggers;
+ 
+ #define ADD_DIALOGUE_PROP(num, group) \
+-	ADD_REALPROP_FLAG_HELP(Delay##num##, 0.0f, group, "If this value is -1.0 then this element will be ignored.")\
+-	ADD_STRINGPROP_FLAG(Dialogue##num##, 0, group | PF_FILENAME)\
+-	ADD_OBJECTPROP_FLAG(WhoPlaysDialogue##num##, "", group)\
+-	ADD_STRINGPROP_FLAG(Expression##num##,"", group)\
+-	ADD_OBJECTPROP_FLAG(StartDialogueTriggerTarget##num##, "", group)\
+-	ADD_STRINGPROP_FLAG(StartDialogueTriggerMsg##num##, "", group)\
+-	ADD_OBJECTPROP_FLAG(WhoPlaysDecisions##num##, "", group)\
+-	ADD_STRINGPROP_FLAG(Decisions##num##, "", group)\
+-	ADD_STRINGPROP_FLAG(Replies##num##, "", group)\
+-	ADD_OBJECTPROP_FLAG(RepliesTriggerTarget##num##, "", group)\
+-	ADD_STRINGPROP_FLAG(RepliesTriggerMsg##num##, "", group)\
+-    ADD_BOOLPROP_FLAG(Window##num##, LTFALSE, group)
++	ADD_REALPROP_FLAG_HELP(Delay##num, 0.0f, group, "If this value is -1.0 then this element will be ignored.")\
++	ADD_STRINGPROP_FLAG(Dialogue##num, 0, group | PF_FILENAME)\
++	ADD_OBJECTPROP_FLAG(WhoPlaysDialogue##num, "", group)\
++	ADD_STRINGPROP_FLAG(Expression##num,"", group)\
++	ADD_OBJECTPROP_FLAG(StartDialogueTriggerTarget##num, "", group)\
++	ADD_STRINGPROP_FLAG(StartDialogueTriggerMsg##num, "", group)\
++	ADD_OBJECTPROP_FLAG(WhoPlaysDecisions##num, "", group)\
++	ADD_STRINGPROP_FLAG(Decisions##num, "", group)\
++	ADD_STRINGPROP_FLAG(Replies##num, "", group)\
++	ADD_OBJECTPROP_FLAG(RepliesTriggerTarget##num, "", group)\
++	ADD_STRINGPROP_FLAG(RepliesTriggerMsg##num, "", group)\
++    ADD_BOOLPROP_FLAG(Window##num, LTFALSE, group)
+ 
+ 
+ BEGIN_CLASS(CinematicTrigger)
+diff -ruN --binary a/AVP2/ObjectDLL/ClientLightFX.cpp b/AVP2/ObjectDLL/ClientLightFX.cpp
+--- a/AVP2/ObjectDLL/ClientLightFX.cpp	2026-11-05 14:37:56.234316800 -0300
++++ b/AVP2/ObjectDLL/ClientLightFX.cpp	2026-11-05 14:38:11.344101300 -0300
+@@ -453,7 +453,7 @@
+ 	HSTRING hMsg = g_pServerDE->ReadFromMessageHString(hRead);
+ 	std::string message = g_pServerDE->GetStringData( hMsg );
+ 
+-	std::transform(message.begin(), message.end(), message.begin(), toupper);
++	std::transform(message.begin(), message.end(), message.begin(), ::toupper);
+ 
+ 	DDWORD dwUsrFlags = g_pServerDE->GetObjectUserFlags(m_hObject);
+ 	DDWORD dwFlags    = g_pServerDE->GetObjectFlags(m_hObject);
+diff -ruN --binary a/AVP2/ObjectDLL/ClientWeaponSFX.cpp b/AVP2/ObjectDLL/ClientWeaponSFX.cpp
+--- a/AVP2/ObjectDLL/ClientWeaponSFX.cpp	2026-11-05 14:37:58.671602900 -0300
++++ b/AVP2/ObjectDLL/ClientWeaponSFX.cpp	2026-11-05 14:38:11.365720400 -0300
+@@ -153,7 +153,7 @@
+ #ifdef __LINUX
+ 	pMark->Setup(const_cast<CLIENTWEAPONFX &>(theStruct));
+ #else
+-	pMark->Setup((CLIENTWEAPONFX)theStruct);
++	pMark->Setup(AVP360_LV((CLIENTWEAPONFX)theStruct));
+ #endif
+ }
+ 
+diff -ruN --binary a/AVP2/ObjectDLL/Explosion.cpp b/AVP2/ObjectDLL/Explosion.cpp
+--- a/AVP2/ObjectDLL/Explosion.cpp	2026-11-05 14:37:57.727615800 -0300
++++ b/AVP2/ObjectDLL/Explosion.cpp	2026-11-05 14:38:11.375228900 -0300
+@@ -284,7 +284,7 @@
+ 	else
+ 		hDamager = m_hObject;
+ #else
+-	HOBJECT hDamager = m_hFiredFrom ? m_hFiredFrom : m_hObject;
++	HOBJECT hDamager = m_hFiredFrom ? (HOBJECT)m_hFiredFrom : m_hObject;
+ #endif
+ 
+ 	LTVector vObjPos;
+diff -ruN --binary a/AVP2/ObjectDLL/fsm.h b/AVP2/ObjectDLL/fsm.h
+--- a/AVP2/ObjectDLL/fsm.h	2026-11-05 14:37:55.313054900 -0300
++++ b/AVP2/ObjectDLL/fsm.h	2026-11-05 14:38:11.423790400 -0300
+@@ -15,6 +15,15 @@
+ 
+ 
+ 
++#if defined(AVP_XBOX360)
++// O GCC precisa dos operadores declarados como templates antes do friend "operator<< <>".
++template< class StateType, class MessageType > class FiniteStateMachine;
++template< class StateType, class MessageType >
++ILTMessage & operator<<(ILTMessage & out, const FiniteStateMachine<StateType,MessageType> & val);
++template< class StateType, class MessageType >
++ILTMessage & operator>>(ILTMessage & in, FiniteStateMachine<StateType,MessageType> & val);
++#endif
++
+ template< class StateType, class MessageType >
+ class FiniteStateMachine
+ {
+@@ -39,9 +48,9 @@
+ 	typedef Callback2v<const FiniteStateMachine &, MessageType> ProcessingMessageCallbackFunction;
+ 	typedef Callback2v<const FiniteStateMachine &, StateType>   NextStateCallbackFunction;
+ 
+-	typedef MessageBuffer::const_iterator const_MessageIterator;
++	typedef typename MessageBuffer::const_iterator const_MessageIterator;
+ 
+-#ifdef _WIN32
++#if defined(_WIN32) && !defined(AVP_XBOX360)
+ 	friend ILTMessage & operator<<(ILTMessage & out, const FiniteStateMachine & val);
+ 	friend ILTMessage & operator>>(ILTMessage & in, FiniteStateMachine & val);
+ #else
+@@ -515,7 +524,7 @@
+ {
+ 	if( IsValid(state_id) ) 
+ 	{
+-		StateMap::const_iterator iter = states.find(state_id);
++		typename StateMap::const_iterator iter = states.find(state_id);
+ 		if( iter != states.end() )
+ 		{
+ 			const StateData & original_data = iter->second;
+@@ -532,7 +541,7 @@
+ {
+ 	if( IsValid(state_id) ) 
+ 	{
+-		StateMap::const_iterator iter = states.find(state_id);
++		typename StateMap::const_iterator iter = states.find(state_id);
+ 		if( iter != states.end() )
+ 		{
+ 			const StateData & original_data = iter->second;
+@@ -551,7 +560,7 @@
+ {
+ 	if( IsValid(original_state) )
+ 	{
+-		StateMap::const_iterator iter = states.find(original_state);
++		typename StateMap::const_iterator iter = states.find(original_state);
+ 		if( iter != states.end() )
+ 		{
+ 			const StateData & original_data = iter->second;
+@@ -579,7 +588,7 @@
+ {
+ 	if( IsValid(original_state) )
+ 	{
+-		StateMap::const_iterator iter = states.find(original_state);
++		typename StateMap::const_iterator iter = states.find(original_state);
+ 		if( iter != states.end() )
+ 		{
+ 			const StateData & original_data = iter->second;
+@@ -589,7 +598,7 @@
+ 				return original_data.automatic;
+ 			}
+ 
+-			TransitionMap::const_iterator transition_iter = original_data.transitions.find(message);
++			typename TransitionMap::const_iterator transition_iter = original_data.transitions.find(message);
+ 			if( transition_iter != original_data.transitions.end() )
+ 			{
+ 				return transition_iter->second;
+@@ -610,7 +619,7 @@
+ {
+ 	if( HasDefault(message) )
+ 	{
+-		TransitionMap::const_iterator iter = defaults.find(message);
++		typename TransitionMap::const_iterator iter = defaults.find(message);
+ 		if( iter != defaults.end() )
+ 		{
+ 			return iter->second;
+@@ -623,7 +632,7 @@
+ template< class StateType, class MessageType >
+ LMessage & operator<<(LMessage & out, const FiniteStateMachine<StateType,MessageType> & val)
+ {
+-	typedef FiniteStateMachine<StateType,MessageType>::MessageBuffer MessageBuffer;
++	typedef typename FiniteStateMachine<StateType,MessageType>::MessageBuffer MessageBuffer;
+ 
+ 	// Save our state.
+ 	out.WriteByte( val.currentStatePtr != 0 );
+@@ -632,7 +641,7 @@
+ 
+ 	// Save our message buffer.
+ 	out.WriteDWord(val.messages.size());
+-	for( MessageBuffer::const_iterator iter = val.messages.begin();
++	for( typename MessageBuffer::const_iterator iter = val.messages.begin();
+ 		 iter != val.messages.end(); ++iter )
+ 	{
+ 		out.WriteDWord(*iter);
+diff -ruN --binary a/AVP2/ObjectDLL/LightGroup.cpp b/AVP2/ObjectDLL/LightGroup.cpp
+--- a/AVP2/ObjectDLL/LightGroup.cpp	2026-11-05 14:37:56.680214300 -0300
++++ b/AVP2/ObjectDLL/LightGroup.cpp	2026-11-05 14:38:11.381305300 -0300
+@@ -1072,7 +1072,7 @@
+ 	HSTRING hMsg = g_pServerDE->ReadFromMessageHString(hRead);
+ 	std::string message = g_pServerDE->GetStringData( hMsg );
+ 
+-	std::transform(message.begin(), message.end(), message.begin(), toupper);
++	std::transform(message.begin(), message.end(), message.begin(), ::toupper);
+ 
+ 	TriggerChildren(hMsg);
+ 
+diff -ruN --binary a/AVP2/ObjectDLL/Sprinkles.cpp b/AVP2/ObjectDLL/Sprinkles.cpp
+--- a/AVP2/ObjectDLL/Sprinkles.cpp	2026-11-05 14:37:55.365048000 -0300
++++ b/AVP2/ObjectDLL/Sprinkles.cpp	2026-11-05 14:38:11.358644500 -0300
+@@ -5,15 +5,15 @@
+ 
+ 
+ #define ADD_SPRINKLE_PROP(num, defFilename) \
+-	ADD_STRINGPROP_FLAG(Filename##num##, defFilename, PF_FILENAME)\
+-	ADD_STRINGPROP_FLAG(SkinName##num##, "", PF_FILENAME)\
+-	ADD_LONGINTPROP(Count##num##, 16)\
+-	ADD_REALPROP(Speed##num##, 50.0f)\
+-	ADD_REALPROP(Size##num##, 10.0f)\
+-	ADD_REALPROP_FLAG(SpawnRadius##num##, 500.0f, PF_RADIUS)\
+-	ADD_COLORPROP(ColorMin##num##, 255.0f, 255.0f, 255.0f)\
+-	ADD_COLORPROP(ColorMax##num##, 255.0f, 255.0f, 255.0f)\
+-	ADD_VECTORPROP_VAL(AnglesVel##num##, 1.0f, 1.0f, 1.0f)
++	ADD_STRINGPROP_FLAG(Filename##num, defFilename, PF_FILENAME)\
++	ADD_STRINGPROP_FLAG(SkinName##num, "", PF_FILENAME)\
++	ADD_LONGINTPROP(Count##num, 16)\
++	ADD_REALPROP(Speed##num, 50.0f)\
++	ADD_REALPROP(Size##num, 10.0f)\
++	ADD_REALPROP_FLAG(SpawnRadius##num, 500.0f, PF_RADIUS)\
++	ADD_COLORPROP(ColorMin##num, 255.0f, 255.0f, 255.0f)\
++	ADD_COLORPROP(ColorMax##num, 255.0f, 255.0f, 255.0f)\
++	ADD_VECTORPROP_VAL(AnglesVel##num, 1.0f, 1.0f, 1.0f)
+ 	
+ 
+ 
+diff -ruN --binary a/AVP2/Shared/BankedList_impl.h b/AVP2/Shared/BankedList_impl.h
+--- a/AVP2/Shared/BankedList_impl.h	2026-11-05 14:38:05.087996000 -0300
++++ b/AVP2/Shared/BankedList_impl.h	2026-11-05 14:38:12.208419700 -0300
+@@ -22,6 +22,9 @@
+ #ifdef __PSX2
+     friend class t_Parent;
+     friend class t_Parent::t_Iter;
++#elif defined(AVP_XBOX360)
++    friend class CBankedList<T>;
++    friend class CBankedListIter<T>;
+ #else
+     friend t_Parent;
+     friend t_Parent::t_Iter;
+diff -ruN --binary a/AVP2/Shared/FXButeMgr.cpp b/AVP2/Shared/FXButeMgr.cpp
+--- a/AVP2/Shared/FXButeMgr.cpp	2026-11-05 14:38:05.818707200 -0300
++++ b/AVP2/Shared/FXButeMgr.cpp	2026-11-05 14:38:12.284277500 -0300
+@@ -18,12 +18,12 @@
+ #include "SoundButeMgr.h"
+ 
+ #ifdef _CLIENTBUILD
+-#include "..\ClientShellDLL\ParticleShowerFX.h"
+-#include "..\ClientShellDLL\PolyDebrisFX.h"
+-#include "..\ClientShellDLL\ParticleExplosionFX.h"
+-#include "..\ClientShellDLL\GameClientShell.h"
+-#include "..\ClientShellDLL\InterfaceMgr.h"
+-#include "..\ClientShellDLL\BeamFX.h"
++#include "../ClientShellDLL/ParticleShowerFX.h"
++#include "../ClientShellDLL/PolyDebrisFX.h"
++#include "../ClientShellDLL/ParticleExplosionFX.h"
++#include "../ClientShellDLL/GameClientShell.h"
++#include "../ClientShellDLL/InterfaceMgr.h"
++#include "../ClientShellDLL/BeamFX.h"
+ 
+ extern CGameClientShell* g_pGameClientShell;
+ #endif
+@@ -5204,7 +5204,8 @@
+ 	nNum = pImpactFX->nNumDebrisFXTypes / nDiv;
+ 	if(pImpactFX->nNumDebrisFXTypes && nNum == 0) nNum = 1;
+ 
+-	for (int i=0; i < nNum; i++)
++	int i; // avp360: escopo de for do VC6
++	for (i =0; i < nNum; i++)
+ 	{
+ 		DEBRISCREATESTRUCT debris;
+ 		debris.rRot			= cs.rSurfRot;
+diff -ruN --binary a/AVP2/Shared/PlugFactoryTemplate.h b/AVP2/Shared/PlugFactoryTemplate.h
+--- a/AVP2/Shared/PlugFactoryTemplate.h	2026-11-05 14:38:05.465141500 -0300
++++ b/AVP2/Shared/PlugFactoryTemplate.h	2026-11-05 14:38:12.198814300 -0300
+@@ -48,7 +48,7 @@
+ private:
+ 	// These are protected so the main family factory can make an instance of this
+ 	typedef std::map<KeyT, PlugFactory*> PlugFactoryContainer;
+-	typedef PlugFactoryContainer::iterator PlugIterator;
++	typedef typename PlugFactoryContainer::iterator PlugIterator;
+ 
+ 	// This is needed to force the registry to be initialized before any
+ 	// derived classes use it.
+diff -ruN --binary a/AVP2/Shared/WinUtil.cpp b/AVP2/Shared/WinUtil.cpp
+--- a/AVP2/Shared/WinUtil.cpp	2026-11-05 14:38:05.590242500 -0300
++++ b/AVP2/Shared/WinUtil.cpp	2026-11-05 14:38:12.188245300 -0300
+@@ -1,6 +1,6 @@
+ #include "stdafx.h"
+ #include "stdio.h"
+-#include "sys\stat.h"
++#include "sys/stat.h"
+ #include "winutil.h"
+ #include <time.h>
+ #include <direct.h>
+diff -ruN --binary a/LT2/lithshared/butemgr/butemgr.h b/LT2/lithshared/butemgr/butemgr.h
+--- a/LT2/lithshared/butemgr/butemgr.h	2026-11-05 14:37:41.159505800 -0300
++++ b/LT2/lithshared/butemgr/butemgr.h	2026-11-05 14:38:14.301737100 -0300
+@@ -299,7 +299,11 @@
+ 
+ 	// Used to define dictionary of strings.
+ 	// This must be case sensitive!
++	#if defined(AVP_XBOX360)
++	typedef std::hash_set< CString, AVP360_STR_HASH, equal_str > StringHolder;
++#else
+ 	typedef std::hash_set< CString, std::hash< char const* >, equal_str > StringHolder;
++#endif
+ 
+ 	// Used to define map of strings to CSymTabItems.
+ 	typedef std::hash_map< char const*, CSymTabItem*, hash_str_nocase, equal_str_nocase > TableOfItems;
+@@ -551,7 +555,7 @@
+ 
+ inline bool CButeMgr::Parse(CString sAttributeFilename, int decryptCode)
+ {
+-	ifstream* pIStream = new ifstream(sAttributeFilename, ios::in | ios::nocreate);
++	ifstream* pIStream = new ifstream(sAttributeFilename, ios::in);
+ 	if( !pIStream )
+ 		return false;
+ 	if (pIStream->fail())
+@@ -574,7 +578,7 @@
+ 
+ inline bool CButeMgr::Parse(CString sAttributeFilename, const char* cryptKey)
+ {
+-	ifstream* pIs = new ifstream(sAttributeFilename, ios::nocreate | ios::binary);
++	ifstream* pIs = new ifstream(sAttributeFilename, ios::in | ios::binary);
+ 	if (!pIs)
+ 		return false;
+ 	if (pIs->fail())
+diff -ruN --binary a/LT2/lithshared/dibmgr/dibmgr.h b/LT2/lithshared/dibmgr/dibmgr.h
+--- a/LT2/lithshared/dibmgr/dibmgr.h	2026-11-05 14:37:39.327353900 -0300
++++ b/LT2/lithshared/dibmgr/dibmgr.h	2026-11-05 14:38:14.314781700 -0300
+@@ -17,8 +17,8 @@
+ 
+ // Includes...
+ 
+-#include "..\dibmgr\dib.h"
+-#include "..\dibmgr\dibpal.h"
++#include "../dibmgr/dib.h"
++#include "../dibmgr/dibpal.h"
+ 
+ 
+ // Libs...
+diff -ruN --binary a/LT2/lithshared/gamespy/gamespyclientmgr/GameSpyClientMgr.h b/LT2/lithshared/gamespy/gamespyclientmgr/GameSpyClientMgr.h
+--- a/LT2/lithshared/gamespy/gamespyclientmgr/GameSpyClientMgr.h	2026-11-05 14:37:47.188417500 -0300
++++ b/LT2/lithshared/gamespy/gamespyclientmgr/GameSpyClientMgr.h	2026-11-05 14:38:13.929081800 -0300
+@@ -16,11 +16,11 @@
+ // Includes...
+ 
+ #ifdef GSCM_LOCAL_BUILD
+-	#include "..\cengine\goaceng.h"
++	#include "../cengine/goaceng.h"
+ 	#include "gamespyserver.h"
+ #else
+-	#include "..\gamespy\cengine\goaceng.h"
+-	#include "..\gamespy\gamespyclientmgr\gamespyserver.h"
++	#include "../gamespy/cengine/goaceng.h"
++	#include "../gamespy/gamespyclientmgr/gamespyserver.h"
+ #endif
+ 
+ 
+diff -ruN --binary a/LT2/lithshared/gamespy/gamespyclientmgr/GameSpyPlayer.h b/LT2/lithshared/gamespy/gamespyclientmgr/GameSpyPlayer.h
+--- a/LT2/lithshared/gamespy/gamespyclientmgr/GameSpyPlayer.h	2026-11-05 14:37:47.198470300 -0300
++++ b/LT2/lithshared/gamespy/gamespyclientmgr/GameSpyPlayer.h	2026-11-05 14:38:13.918338600 -0300
+@@ -16,9 +16,9 @@
+ // Includes...
+ 
+ #ifdef GSCM_LOCAL_BUILD
+-#include "..\cengine\goaceng.h"
++#include "../cengine/goaceng.h"
+ #else
+-#include "..\gamespy\cengine\goaceng.h"
++#include "../gamespy/cengine/goaceng.h"
+ #endif
+ 
+ 
+diff -ruN --binary a/LT2/lithshared/gamespy/gamespyclientmgr/GameSpyServer.h b/LT2/lithshared/gamespy/gamespyclientmgr/GameSpyServer.h
+--- a/LT2/lithshared/gamespy/gamespyclientmgr/GameSpyServer.h	2026-11-05 14:37:47.167934100 -0300
++++ b/LT2/lithshared/gamespy/gamespyclientmgr/GameSpyServer.h	2026-11-05 14:38:13.913338900 -0300
+@@ -16,11 +16,11 @@
+ // Includes...
+ 
+ #ifdef GSCM_LOCAL_BUILD
+-	#include "..\cengine\goaceng.h"
++	#include "../cengine/goaceng.h"
+ 	#include "gamespyplayer.h"
+ #else
+-	#include "..\gamespy\cengine\goaceng.h"
+-	#include "..\gamespy\gamespyclientmgr\gamespyplayer.h"
++	#include "../gamespy/cengine/goaceng.h"
++	#include "../gamespy/gamespyclientmgr/gamespyplayer.h"
+ #endif
+ 
+ 
+diff -ruN --binary a/LT2/lithshared/incs/butemgr.h b/LT2/lithshared/incs/butemgr.h
+--- a/LT2/lithshared/incs/butemgr.h	2026-11-05 14:37:47.638051600 -0300
++++ b/LT2/lithshared/incs/butemgr.h	2026-11-05 14:38:14.175848200 -0300
+@@ -299,7 +299,11 @@
+ 
+ 	// Used to define dictionary of strings.
+ 	// This must be case sensitive!
++	#if defined(AVP_XBOX360)
++	typedef std::hash_set< CString, AVP360_STR_HASH, equal_str > StringHolder;
++#else
+ 	typedef std::hash_set< CString, std::hash< char const* >, equal_str > StringHolder;
++#endif
+ 
+ 	// Used to define map of strings to CSymTabItems.
+ 	typedef std::hash_map< char const*, CSymTabItem*, hash_str_nocase, equal_str_nocase > TableOfItems;
+@@ -551,7 +555,7 @@
+ 
+ inline bool CButeMgr::Parse(CString sAttributeFilename, int decryptCode)
+ {
+-	ifstream* pIStream = new ifstream(sAttributeFilename, ios::in | ios::nocreate);
++	ifstream* pIStream = new ifstream(sAttributeFilename, ios::in);
+ 	if( !pIStream )
+ 		return false;
+ 	if (pIStream->fail())
+@@ -574,7 +578,7 @@
+ 
+ inline bool CButeMgr::Parse(CString sAttributeFilename, const char* cryptKey)
+ {
+-	ifstream* pIs = new ifstream(sAttributeFilename, ios::nocreate | ios::binary);
++	ifstream* pIs = new ifstream(sAttributeFilename, ios::in | ios::binary);
+ 	if (!pIs)
+ 		return false;
+ 	if (pIs->fail())
+diff -ruN --binary a/LT2/lithshared/incs/dibmgr.h b/LT2/lithshared/incs/dibmgr.h
+--- a/LT2/lithshared/incs/dibmgr.h	2026-11-05 14:37:47.706660000 -0300
++++ b/LT2/lithshared/incs/dibmgr.h	2026-11-05 14:38:14.059856000 -0300
+@@ -17,8 +17,8 @@
+ 
+ // Includes...
+ 
+-#include "..\dibmgr\dib.h"
+-#include "..\dibmgr\dibpal.h"
++#include "../dibmgr/dib.h"
++#include "../dibmgr/dibpal.h"
+ 
+ 
+ // Libs...
+diff -ruN --binary a/LT2/lithshared/incs/GameSpyClientMgr.h b/LT2/lithshared/incs/GameSpyClientMgr.h
+--- a/LT2/lithshared/incs/GameSpyClientMgr.h	2026-11-05 14:37:47.658699700 -0300
++++ b/LT2/lithshared/incs/GameSpyClientMgr.h	2026-11-05 14:38:14.211507400 -0300
+@@ -16,11 +16,11 @@
+ // Includes...
+ 
+ #ifdef GSCM_LOCAL_BUILD
+-	#include "..\cengine\goaceng.h"
++	#include "../cengine/goaceng.h"
+ 	#include "gamespyserver.h"
+ #else
+-	#include "..\gamespy\cengine\goaceng.h"
+-	#include "..\gamespy\gamespyclientmgr\gamespyserver.h"
++	#include "../gamespy/cengine/goaceng.h"
++	#include "../gamespy/gamespyclientmgr/gamespyserver.h"
+ #endif
+ 
+ 
+diff -ruN --binary a/LT2/lithshared/incs/lithfontmgr.h b/LT2/lithshared/incs/lithfontmgr.h
+--- a/LT2/lithshared/incs/lithfontmgr.h	2026-11-05 14:37:47.620497800 -0300
++++ b/LT2/lithshared/incs/lithfontmgr.h	2026-11-05 14:38:14.084848300 -0300
+@@ -15,10 +15,10 @@
+ 
+ //*********************************************************************************
+ 
+-#include "..\lithfontmgr\lithfontdefs.h"
+-#include "..\lithfontmgr\lithbitmapfont.h"
+-#include "..\lithfontmgr\lithsystemfont.h"
+-#include "..\lithfontmgr\lithcursor.h"
++#include "../lithfontmgr/lithfontdefs.h"
++#include "../lithfontmgr/lithbitmapfont.h"
++#include "../lithfontmgr/lithsystemfont.h"
++#include "../lithfontmgr/lithcursor.h"
+ 
+ 
+ #ifndef NO_PRAGMA_LIBS
+diff -ruN --binary a/LT2/lithshared/incs/ltguimgr.h b/LT2/lithshared/incs/ltguimgr.h
+--- a/LT2/lithshared/incs/ltguimgr.h	2026-11-05 14:37:47.665206000 -0300
++++ b/LT2/lithshared/incs/ltguimgr.h	2026-11-05 14:38:14.187395700 -0300
+@@ -16,22 +16,22 @@
+ #endif
+ 
+ //#include "..\ltguimgr\coolfont.h"
+-#include "..\lithfontmgr\lithfontdefs.h"
+-#include "..\lithfontmgr\lithfontmgr.h"
+-#include "..\ltguimgr\ltguifont.h"
+-#include "..\ltguimgr\ltguicommandhandler.h"
+-#include "..\ltguimgr\ltguilistctrl.h"
+-#include "..\ltguimgr\ltguifadecolorctrl.h"
+-#include "..\ltguimgr\ltguifadeitemctrl.h"
+-#include "..\ltguimgr\ltguitextitemctrl.h"
+-#include "..\ltguimgr\ltguicolumntextctrl.h"
+-#include "..\ltguimgr\ltguisliderctrl.h"
+-#include "..\ltguimgr\ltguionoffctrl.h"
+-#include "..\ltguimgr\ltguieditctrl.h"
+-#include "..\ltguimgr\ltguicyclectrl.h"
+-#include "..\ltguimgr\ltguimessagebox.h"
+-#include "..\ltguimgr\ltguibitmapctrl.h"
+-#include "..\ltguimgr\ltguiscrollbarctrl.h"
++#include "../lithfontmgr/lithfontdefs.h"
++#include "../lithfontmgr/lithfontmgr.h"
++#include "../ltguimgr/ltguifont.h"
++#include "../ltguimgr/ltguicommandhandler.h"
++#include "../ltguimgr/ltguilistctrl.h"
++#include "../ltguimgr/ltguifadecolorctrl.h"
++#include "../ltguimgr/ltguifadeitemctrl.h"
++#include "../ltguimgr/ltguitextitemctrl.h"
++#include "../ltguimgr/ltguicolumntextctrl.h"
++#include "../ltguimgr/ltguisliderctrl.h"
++#include "../ltguimgr/ltguionoffctrl.h"
++#include "../ltguimgr/ltguieditctrl.h"
++#include "../ltguimgr/ltguicyclectrl.h"
++#include "../ltguimgr/ltguimessagebox.h"
++#include "../ltguimgr/ltguibitmapctrl.h"
++#include "../ltguimgr/ltguiscrollbarctrl.h"
+ 
+ #ifndef NO_PRAGMA_LIBS
+ 	#ifdef _LITHTECH2
+diff -ruN --binary a/LT2/lithshared/lithfontmgr/lithfontmgr.h b/LT2/lithshared/lithfontmgr/lithfontmgr.h
+--- a/LT2/lithshared/lithfontmgr/lithfontmgr.h	2026-11-05 14:37:41.074203000 -0300
++++ b/LT2/lithshared/lithfontmgr/lithfontmgr.h	2026-11-05 14:38:17.997564100 -0300
+@@ -15,10 +15,10 @@
+ 
+ //*********************************************************************************
+ 
+-#include "..\lithfontmgr\lithfontdefs.h"
+-#include "..\lithfontmgr\lithbitmapfont.h"
+-#include "..\lithfontmgr\lithsystemfont.h"
+-#include "..\lithfontmgr\lithcursor.h"
++#include "../lithfontmgr/lithfontdefs.h"
++#include "../lithfontmgr/lithbitmapfont.h"
++#include "../lithfontmgr/lithsystemfont.h"
++#include "../lithfontmgr/lithcursor.h"
+ 
+ 
+ #ifndef NO_PRAGMA_LIBS
+diff -ruN --binary a/LT2/lithshared/ltguimgr/ltguimgr.h b/LT2/lithshared/ltguimgr/ltguimgr.h
+--- a/LT2/lithshared/ltguimgr/ltguimgr.h	2026-11-05 14:37:47.310864900 -0300
++++ b/LT2/lithshared/ltguimgr/ltguimgr.h	2026-11-05 14:38:14.478417200 -0300
+@@ -16,22 +16,22 @@
+ #endif
+ 
+ //#include "..\ltguimgr\coolfont.h"
+-#include "..\lithfontmgr\lithfontdefs.h"
+-#include "..\lithfontmgr\lithfontmgr.h"
+-#include "..\ltguimgr\ltguifont.h"
+-#include "..\ltguimgr\ltguicommandhandler.h"
+-#include "..\ltguimgr\ltguilistctrl.h"
+-#include "..\ltguimgr\ltguifadecolorctrl.h"
+-#include "..\ltguimgr\ltguifadeitemctrl.h"
+-#include "..\ltguimgr\ltguitextitemctrl.h"
+-#include "..\ltguimgr\ltguicolumntextctrl.h"
+-#include "..\ltguimgr\ltguisliderctrl.h"
+-#include "..\ltguimgr\ltguionoffctrl.h"
+-#include "..\ltguimgr\ltguieditctrl.h"
+-#include "..\ltguimgr\ltguicyclectrl.h"
+-#include "..\ltguimgr\ltguimessagebox.h"
+-#include "..\ltguimgr\ltguibitmapctrl.h"
+-#include "..\ltguimgr\ltguiscrollbarctrl.h"
++#include "../lithfontmgr/lithfontdefs.h"
++#include "../lithfontmgr/lithfontmgr.h"
++#include "../ltguimgr/ltguifont.h"
++#include "../ltguimgr/ltguicommandhandler.h"
++#include "../ltguimgr/ltguilistctrl.h"
++#include "../ltguimgr/ltguifadecolorctrl.h"
++#include "../ltguimgr/ltguifadeitemctrl.h"
++#include "../ltguimgr/ltguitextitemctrl.h"
++#include "../ltguimgr/ltguicolumntextctrl.h"
++#include "../ltguimgr/ltguisliderctrl.h"
++#include "../ltguimgr/ltguionoffctrl.h"
++#include "../ltguimgr/ltguieditctrl.h"
++#include "../ltguimgr/ltguicyclectrl.h"
++#include "../ltguimgr/ltguimessagebox.h"
++#include "../ltguimgr/ltguibitmapctrl.h"
++#include "../ltguimgr/ltguiscrollbarctrl.h"
+ 
+ #ifndef NO_PRAGMA_LIBS
+ 	#ifdef _LITHTECH2
+diff -ruN --binary a/LT2/sdk/inc/iltclient.h b/LT2/sdk/inc/iltclient.h
+--- a/LT2/sdk/inc/iltclient.h	2026-11-05 14:37:38.500431400 -0300
++++ b/LT2/sdk/inc/iltclient.h	2026-11-05 14:38:13.100435700 -0300
+@@ -10,6 +10,14 @@
+ 	#include "iltcsbase.h"
+ 	#include "iltsoundmgr.h"
+ 	#include "iltdirectmusic.h"
++	#include "ltfnptr_defaults.h"
++
++#if defined(AVP_XBOX360)
++	LT_FNPTR_WITH_DEFAULTS(LTClientClearScreenFn, LTRESULT, (LTRect *, uint32, LTVector *), (r, f, c),
++		(LTRect *r, uint32 f, LTVector *c = LTNULL))
++	LT_FNPTR_WITH_DEFAULTS(LTClientGetSoundOffsetFn, LTRESULT, (HLTSOUND, uint32 *, uint32 *), (s, o, n),
++		(HLTSOUND s, uint32 *o, uint32 *n = NULL))
++#endif
+ 
+ 
+ 	// Particle system flags. Each one slows it down a little more
+@@ -149,7 +157,11 @@
+ 		// Clear the backbuffer.  Pass in NULL to clear the whole screen.
+ 		// Flags is a combination of the CLEARSCREEN_ flags in de_codes.h.
+ 		// Returns LT_OK or LT_NOTINITIALIZED.
++#if defined(AVP_XBOX360)
++		LTClientClearScreenFn ClearScreen;
++#else
+ 		LTRESULT	(*ClearScreen)(LTRect *pClearRect, uint32 flags, LTVector *vColor = LTNULL);
++#endif
+ 
+ 		// You must be in a Start3D()/End3D() block in order to render
+ 		// through any cameras.
+@@ -419,7 +431,11 @@
+ 		//		LT_OK if successful,  fTimer is set only if this is returned.
+ 		//		LT_FINISHED if sound is not playing (may be delayed due to collisions, or done).
+ 		//		LT_INVALIDPARAMS if hSound not available.
++#if defined(AVP_XBOX360)
++		LTClientGetSoundOffsetFn GetSoundOffset;
++#else
+ 		LTRESULT	(*GetSoundOffset)( HLTSOUND hSound, uint32 * dwOffset, uint32 * dwSize = NULL );
++#endif
+ 
+ 		// Check if sound finished playing or if object it was attached to was removed.
+ 		// Arguments:
+diff -ruN --binary a/LT2/sdk/inc/iltserver.h b/LT2/sdk/inc/iltserver.h
+--- a/LT2/sdk/inc/iltserver.h	2026-11-05 14:37:38.543393800 -0300
++++ b/LT2/sdk/inc/iltserver.h	2026-11-05 14:38:13.091410400 -0300
+@@ -12,6 +12,14 @@
+ 	#include "iltcsbase.h"
+ 	#include "iltmath.h"
+ 	#include "iltsoundmgr.h"
++	#include "ltfnptr_defaults.h"
++
++#if defined(AVP_XBOX360)
++	LT_FNPTR_WITH_DEFAULTS(LTServerFindPoliesTouchingBoxFn, void,
++		(const LTVector &, const LTVector &, HPOLY *, uint32, uint32 *, ObjectFilterFn, void *),
++		(a, b, p, n, f, fn, u),
++		(const LTVector &a, const LTVector &b, HPOLY *p, uint32 n, uint32 *f, ObjectFilterFn fn = LTNULL, void *u = LTNULL))
++#endif
+ 
+ 
+ 	// Typedef to deal with the fact that there were two different versions of a console variable handle
+@@ -339,7 +347,11 @@
+ 		// *pnNumPoliesFound will be set to the number of polies put into pPolyList.
+ 		// pPolyList and/or pnNumPoliesFound may be null.
+ 
++#if defined(AVP_XBOX360)
++		LTServerFindPoliesTouchingBoxFn FindPoliesTouchingBox;
++#else
+ 		void (*FindPoliesTouchingBox)(const LTVector & vBoxMin, const LTVector & vBoxMax, HPOLY * pPolyList, uint32 nPolyListSize, uint32 * pnNumPoliesFound,  ObjectFilterFn FilterFn = LTNULL, void * pUserData = LTNULL);
++#endif
+ 
+ 
+ 		// Any time the engine gives you a list, you must 'give it back' with this,
+diff -ruN --binary a/LT2/sdk/inc/iltstream.h b/LT2/sdk/inc/iltstream.h
+--- a/LT2/sdk/inc/iltstream.h	2026-11-05 14:37:38.559601100 -0300
++++ b/LT2/sdk/inc/iltstream.h	2026-11-05 14:38:13.084392400 -0300
+@@ -5,8 +5,16 @@
+ 	#include "ltbasetypes.h"
+ 
+ 	// Helper macro to read/write data if your stream pointer is called pStream.
++#if defined(AVP_XBOX360)
++	// avp360: os arquivos do LithTech sao little-endian (x86). No PowerPC, cada valor lido por STREAM_READ, >> ou
++	// LTStream_Read tem os bytes trocados aqui: escalares e arrays de escalares. Structs lidos inteiros (Read(&s, sizeof s))
++	// nao passam por aqui e sao convertidos onde sao lidos. A escrita troca tambem: os arquivos continuam little-endian.
++	#define STREAM_READ(_x_) avp360_StreamRead(pStream, (_x_));
++	#define STREAM_WRITE(_x_) avp360_StreamWrite(pStream, (_x_));
++#else
+ 	#define STREAM_READ(_x_) pStream->Read(&(_x_), sizeof(_x_));
+ 	#define STREAM_WRITE(_x_) pStream->Write(&(_x_), sizeof(_x_));
++#endif
+ 
+ 
+ 	#define WRITESTREAM_DEFAULT 0xFFFFFFFF
+@@ -85,10 +93,81 @@
+ 	};
+ 
+ 
++#if defined(AVP_XBOX360)
++	// Troca da ordem dos bytes de um valor lido de/escrito em um arquivo little-endian.
++	inline void avp360_ByteSwap(void *p, unsigned long size)
++	{
++		unsigned char *b = (unsigned char *)p;
++		for (unsigned long i = 0; i < size / 2; i++)
++		{
++			unsigned char t = b[i];
++			b[i] = b[size - 1 - i];
++			b[size - 1 - i] = t;
++		}
++	}
++
++	// Escalares (inteiros, floats, enums): troca. Arrays: elemento a elemento. Outros tipos: como estao.
++	template<class T> struct avp360_IsScalar { enum { value = 0 }; };
++	#define AVP360_SCALAR(t) template<> struct avp360_IsScalar<t> { enum { value = 1 }; };
++	AVP360_SCALAR(short) AVP360_SCALAR(unsigned short) AVP360_SCALAR(int) AVP360_SCALAR(unsigned int)
++	AVP360_SCALAR(long) AVP360_SCALAR(unsigned long) AVP360_SCALAR(long long) AVP360_SCALAR(unsigned long long)
++	AVP360_SCALAR(float) AVP360_SCALAR(double) AVP360_SCALAR(wchar_t)
++	#undef AVP360_SCALAR
++
++	// Bytes e booleanos: nada a trocar.
++	template<class T> struct avp360_IsByte { enum { value = 0 }; };
++	template<> struct avp360_IsByte<char> { enum { value = 1 }; };
++	template<> struct avp360_IsByte<signed char> { enum { value = 1 }; };
++	template<> struct avp360_IsByte<unsigned char> { enum { value = 1 }; };
++	template<> struct avp360_IsByte<bool> { enum { value = 1 }; };
++
++	template<class T> inline void avp360_FixEndian(T &v)
++	{
++#if defined(AVP360_STREAM_AUDIT)
++		// Auditoria: todo tipo lido pelo stream precisa ser escalar ou ter avp360_FixEndian proprio.
++		static_assert(avp360_IsScalar<T>::value || avp360_IsByte<T>::value || __is_enum(T),
++			"avp360: struct lido inteiro por um stream: converter campo a campo");
++#endif
++		if (avp360_IsScalar<T>::value || __is_enum(T))
++			avp360_ByteSwap(&v, sizeof(v));
++	}
++	template<class T, unsigned long N> inline void avp360_FixEndian(T (&a)[N])
++	{
++		for (unsigned long i = 0; i < N; i++)
++			avp360_FixEndian(a[i]);
++	}
++
++	// Dados de uma propriedade de objeto (PT_REAL, PT_LONGINT, PT_FLAGS, PT_VECTOR, PT_COLOR, PT_ROTATION: palavras de
++	// 4 bytes; strings e booleanos de 1 byte ficam como estao).
++	inline void avp360_FixPropData(void *pData, unsigned long len, bool bString)
++	{
++		if (bString || (len & 3))
++			return;
++		for (unsigned long i = 0; i < len; i += 4)
++			avp360_ByteSwap((unsigned char *)pData + i, 4);
++	}
++
++	template<class T> inline void avp360_StreamRead(ILTStream *pStream, T &v)
++	{
++		pStream->Read(&v, sizeof(v));
++		avp360_FixEndian(v);
++	}
++	template<class T> inline void avp360_StreamWrite(ILTStream *pStream, const T &v)
++	{
++		T copy = v;
++		avp360_FixEndian(copy);
++		pStream->Write(&copy, sizeof(copy));
++	}
++
++	#define READWRITE_FN(type) \
++		inline void LTStream_Read(ILTStream *pStream, type &val) {avp360_StreamRead(pStream, val);}\
++		inline void LTStream_Write(ILTStream *pStream, const type &val) {avp360_StreamWrite(pStream, val);}
++#else
+ 	// Functions for all the default types.
+ 	#define READWRITE_FN(type) \
+ 		inline void LTStream_Read(ILTStream *pStream, type &val) {pStream->Read(&val, sizeof(val));}\
+ 		inline void LTStream_Write(ILTStream *pStream, const type &val) {pStream->Write(&val, sizeof(val));}
++#endif
+ 
+ 
+ 	READWRITE_FN(char);
+diff -ruN --binary a/LT2/sdk/inc/ltbasedefs.h b/LT2/sdk/inc/ltbasedefs.h
+--- a/LT2/sdk/inc/ltbasedefs.h	2026-11-05 14:37:38.683479200 -0300
++++ b/LT2/sdk/inc/ltbasedefs.h	2026-11-05 14:38:12.551401000 -0300
+@@ -975,8 +975,8 @@
+ 	public:
+ 			ObjArray()
+ 			{
+-				m_pArray = m_Array;
+-				m_MaxListSize = size;
++				this->m_pArray = m_Array;
++				this->m_MaxListSize = size;
+ 			}
+ 
+ 	private:
+diff -ruN --binary a/LT2/sdk/inc/ltfnptr_defaults.h b/LT2/sdk/inc/ltfnptr_defaults.h
+--- a/LT2/sdk/inc/ltfnptr_defaults.h	1969-12-31 21:00:00.000000000 -0300
++++ b/LT2/sdk/inc/ltfnptr_defaults.h	2026-11-05 14:38:12.691434000 -0300
+@@ -0,0 +1,16 @@
++// avp360: ponteiros de funcao com argumentos padrao, como o MSVC aceitava e o C++ padrao nao.
++// Cada um vira uma struct do tamanho de um ponteiro, com operator() que tem os padroes. A tabela de funcoes
++// (ILTClient, ILTServer) continua com o mesmo layout; atribuir e chamar funcionam como antes.
++#ifndef __LTFNPTR_DEFAULTS_H__
++#define __LTFNPTR_DEFAULTS_H__
++
++#define LT_FNPTR_WITH_DEFAULTS(Name, Ret, Params, Call, ParamsWithDefaults) \
++	struct Name { \
++		typedef Ret (*Fn) Params; \
++		Fn m_Fn; \
++		Name &operator=(Fn f) { m_Fn = f; return *this; } \
++		operator Fn() const { return m_Fn; } \
++		Ret operator() ParamsWithDefaults const { return m_Fn Call; } \
++	};
++
++#endif
+diff -ruN --binary a/LT2/sdk/inc/ltrotation.h b/LT2/sdk/inc/ltrotation.h
+--- a/LT2/sdk/inc/ltrotation.h	2026-11-05 14:37:38.417852700 -0300
++++ b/LT2/sdk/inc/ltrotation.h	2026-11-05 14:38:12.988602400 -0300
+@@ -69,6 +69,19 @@
+ 		float		m_Quat[4];
+ 	};
+ 
++#if defined(AVP_XBOX360)
++	// avp360: rotacao lida/escrita inteira por STREAM_READ (saves): componente a componente, little-endian.
++	inline void avp360_FixEndian(LTRotation &rot)
++	{
++		unsigned char *b = (unsigned char *)rot.m_Quat;
++		for (int i = 0; i < 4; i++, b += 4)
++		{
++			unsigned char t0 = b[0], t1 = b[1];
++			b[0] = b[3]; b[1] = b[2]; b[2] = t1; b[3] = t0;
++		}
++	}
++#endif
++
+ 
+ 	// ------------------------------------------------------------------ //
+ 	// Inlines.
+diff -ruN --binary a/LT2/sdk/inc/ltvector.h b/LT2/sdk/inc/ltvector.h
+--- a/LT2/sdk/inc/ltvector.h	2026-11-05 14:37:38.460501300 -0300
++++ b/LT2/sdk/inc/ltvector.h	2026-11-05 14:38:13.075779200 -0300
+@@ -106,6 +106,17 @@
+ 	// Read/write functions.
+ 	//------------------------------------------------------------------
+ 
++#if defined(AVP_XBOX360)
++	// avp360: vetor lido inteiro por STREAM_READ (arquivos little-endian): componente a componente.
++	template<class T>
++	inline void avp360_FixEndian(_CVector<T> &vec)
++	{
++		avp360_FixEndian(vec.x);
++		avp360_FixEndian(vec.y);
++		avp360_FixEndian(vec.z);
++	}
++#endif
++
+ 	template<class T>
+ 	inline void LTStream_Read(ILTStream *pStream, _CVector<T> &vec)
+ 	{

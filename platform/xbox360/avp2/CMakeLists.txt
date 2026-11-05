@@ -11,6 +11,10 @@ project(avp2_360 C CXX)
 set(AVP2_ENGINE "${CMAKE_CURRENT_SOURCE_DIR}/../../../NOLF-Reconstructed-master" CACHE PATH "AVP2 Reconstructed")
 set(AVP2_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../../proj" CACHE PATH "AvP2 Source v1.0.9.6 (pasta proj)")
 set(NOLF_LITHSHARED "${CMAKE_CURRENT_SOURCE_DIR}/../../../nolfsrc-master/nolfsrc-master/src/lithshared" CACHE PATH "nolfsrc src/lithshared")
+#   DMUSIC  GothicKit/dmusic (patches/dmusic.base + dmusic.patch): DirectMusic for the music
+#   FFMPEG  a minimal FFmpeg built for the xsdk (tools/ffmpeg_xsdk.sh): Bink demuxer/decoders for the movies
+set(DMUSIC "${CMAKE_CURRENT_SOURCE_DIR}/../../../dmusic-master" CACHE PATH "GothicKit dmusic")
+set(FFMPEG "$ENV{HOME}/avp360-work/ext/ffmpeg-xsdk" CACHE PATH "FFmpeg (Bink only) installed for the xsdk")
 file(GLOB_RECURSE engine CONFIGURE_DEPENDS
 	"${AVP2_ENGINE}/src/client/*.cpp" "${AVP2_ENGINE}/src/kernel/*.cpp" "${AVP2_ENGINE}/src/lithshared/*.cpp"
 	"${AVP2_ENGINE}/src/model/*.cpp" "${AVP2_ENGINE}/src/server/*.cpp" "${AVP2_ENGINE}/src/shared/*.cpp"
@@ -46,6 +50,16 @@ target_include_directories(lithtech BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/i
 	${LT2}/lithshared/controlfilemgr ${LT2}/lithshared/lith ${LT2}/lithshared/wonapi ${LTSHIM}/a/b ${LTSHIM}/a/b/c)
 # O codigo foi escrito para WIN32 (o decomp compila com /DWIN32): segue esse caminho, com a API do include/windows.h.
 target_compile_definitions(lithtech PRIVATE AVP_XBOX360=1 NDEBUG WIN32 _WIN32 _M_PPC=1)
+target_include_directories(lithtech PRIVATE ${DMUSIC}/include)
+
+# dmusic: plain C11, outside the Win32 shim (its dmusic.h would turn WIN32 into dllimport). Its C11 mutexes come from
+# xbox/dmusic_thread.c instead of src/thread/Thread.Posix.c.
+file(GLOB dmusic_src CONFIGURE_DEPENDS "${DMUSIC}/src/*.c" "${DMUSIC}/src/io/*.c" "${DMUSIC}/src/util/*.c")
+add_library(avp2_dmusic STATIC ${dmusic_src} ${DMUSIC}/vendor/TinySoundFont/tsf.c
+	${CMAKE_CURRENT_SOURCE_DIR}/xbox/dmusic_thread.c)
+target_include_directories(avp2_dmusic PRIVATE ${DMUSIC}/include ${DMUSIC}/src ${DMUSIC}/vendor/TinySoundFont)
+target_compile_definitions(avp2_dmusic PRIVATE DM_STATIC=1 DM_BUILD=1)
+target_compile_options(avp2_dmusic PRIVATE -O2 -std=gnu11 -w)
 target_compile_options(lithtech PRIVATE -O2 -fsigned-char -fno-strict-aliasing -fwrapv -w
 	-include ${CMAKE_CURRENT_SOURCE_DIR}/include/avp2_xbox_prefix.h
 	$<$<COMPILE_LANGUAGE:CXX>:-fpermissive -fms-extensions -std=gnu++11 -Wno-narrowing>)
@@ -162,9 +176,13 @@ avp2_module(d3dren avp2_d3dren RenderDLLSetup GetSupportedModes FreeModeList)
 
 # xdev.c (o Xenos por baixo do Direct3D 7) usa os cabecalhos do xsdk, que nao convivem com o windows.h do shim: fica
 # fora dos modulos, sem o prefixo, e o d3d.ren o acha pelos simbolos xdev_* globais.
+# bink_ff.c (the movies' decoding on FFmpeg) is plain C too, with FFmpeg's headers.
 add_executable(avp2 ${cshell_obj} ${object_obj} ${d3dren_obj} ${CMAKE_CURRENT_SOURCE_DIR}/d3d7/xdev.c
-	${CMAKE_CURRENT_SOURCE_DIR}/xbox/xpad.c ${CMAKE_CURRENT_SOURCE_DIR}/xbox/xaudio.c)
+	${CMAKE_CURRENT_SOURCE_DIR}/xbox/xpad.c ${CMAKE_CURRENT_SOURCE_DIR}/xbox/xaudio.c
+	${CMAKE_CURRENT_SOURCE_DIR}/xbox/bink_ff.c)
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/d3d7/xdev.c PROPERTIES COMPILE_OPTIONS "-O2")
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/xbox/bink_ff.c PROPERTIES COMPILE_OPTIONS "-O2;-I${FFMPEG}/include")
 xsdk_add_shaders(avp2 d3d7/tl.vert d3d7/tl.frag)
-target_link_libraries(avp2 PRIVATE -Wl,--start-group lithtech avp2_lithshared -Wl,--end-group m)
+target_link_libraries(avp2 PRIVATE -Wl,--start-group lithtech avp2_lithshared avp2_dmusic
+	${FFMPEG}/lib/libavformat.a ${FFMPEG}/lib/libavcodec.a ${FFMPEG}/lib/libavutil.a -Wl,--end-group m)
 xsdk_add_xex(avp2 NAME "Aliens vs Predator 2")

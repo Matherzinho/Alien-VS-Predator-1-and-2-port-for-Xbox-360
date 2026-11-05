@@ -1,6 +1,6 @@
 diff -ruN --binary a/include/d3dren/drawpolymgr.h b/include/d3dren/drawpolymgr.h
---- a/include/d3dren/drawpolymgr.h	2026-11-05 12:26:25.647393499 -0300
-+++ b/include/d3dren/drawpolymgr.h	2026-11-05 12:26:26.297788946 -0300
+--- a/include/d3dren/drawpolymgr.h	2026-11-05 15:19:12.261764249 -0300
++++ b/include/d3dren/drawpolymgr.h	2026-11-05 15:19:13.000289572 -0300
 @@ -207,9 +207,11 @@
  
  typedef char DPM_CheckMaterial[(sizeof(Material) == 0x1cc) ? 1 : -1];
@@ -14,8 +14,8 @@ diff -ruN --binary a/include/d3dren/drawpolymgr.h b/include/d3dren/drawpolymgr.h
  // GLOBAL: D3DREN 0x1006ec40
  extern DrawPolyMgr g_DrawPolyMgr;
 diff -ruN --binary a/include/d3dren/fixedpoint.h b/include/d3dren/fixedpoint.h
---- a/include/d3dren/fixedpoint.h	2026-11-05 12:26:25.647417936 -0300
-+++ b/include/d3dren/fixedpoint.h	2026-11-05 12:26:26.299854397 -0300
+--- a/include/d3dren/fixedpoint.h	2026-11-05 15:19:12.262016007 -0300
++++ b/include/d3dren/fixedpoint.h	2026-11-05 15:19:13.002515596 -0300
 @@ -8,6 +8,10 @@
  // Jupiter's drawlinesystem.cpp.
  inline int RoundFloatToInt(float f)
@@ -36,8 +36,8 @@ diff -ruN --binary a/include/d3dren/fixedpoint.h b/include/d3dren/fixedpoint.h
  
  #endif
 diff -ruN --binary a/include/d3dren/tlvertex.h b/include/d3dren/tlvertex.h
---- a/include/d3dren/tlvertex.h	2026-11-05 12:26:25.647577459 -0300
-+++ b/include/d3dren/tlvertex.h	2026-11-05 12:26:26.295660961 -0300
+--- a/include/d3dren/tlvertex.h	2026-11-05 15:19:12.263154079 -0300
++++ b/include/d3dren/tlvertex.h	2026-11-05 15:19:12.998149656 -0300
 @@ -9,10 +9,19 @@
  // bytes in the order +0x12 (r), +0x11 (g), +0x10 (b), +0x13 (a), which is a TLRGB's r, g, b, a).
  struct TLRGB
@@ -59,8 +59,8 @@ diff -ruN --binary a/include/d3dren/tlvertex.h b/include/d3dren/tlvertex.h
  // NAME: RGBColor: Jupiter render_a/src/sys/d3d/3d_ops.h `struct RGBColor { union { TLRGB rgb; uint32 color; }; }`.
  struct RGBColor
 diff -ruN --binary a/src/client/clientmgr.cpp b/src/client/clientmgr.cpp
---- a/src/client/clientmgr.cpp	2026-11-05 12:26:25.648653162 -0300
-+++ b/src/client/clientmgr.cpp	2026-11-05 12:26:25.731277830 -0300
+--- a/src/client/clientmgr.cpp	2026-11-05 15:19:12.271592872 -0300
++++ b/src/client/clientmgr.cpp	2026-11-05 15:19:12.398270517 -0300
 @@ -32,8 +32,11 @@
  #include "servermgr.h"
  #include "model.h"
@@ -167,8 +167,8 @@ diff -ruN --binary a/src/client/clientmgr.cpp b/src/client/clientmgr.cpp
  
  
 diff -ruN --binary a/src/client/consolecommands.cpp b/src/client/consolecommands.cpp
---- a/src/client/consolecommands.cpp	2026-11-05 12:26:25.648288248 -0300
-+++ b/src/client/consolecommands.cpp	2026-11-05 12:26:25.701705036 -0300
+--- a/src/client/consolecommands.cpp	2026-11-05 15:19:12.269015718 -0300
++++ b/src/client/consolecommands.cpp	2026-11-05 15:19:12.363202149 -0300
 @@ -701,7 +701,7 @@
  	while ( !feof( fInput ) )
  	{
@@ -179,8 +179,8 @@ diff -ruN --binary a/src/client/consolecommands.cpp b/src/client/consolecommands
  			int iLength = strlen( aBuffer );
  			// Remove trailing newlines
 diff -ruN --binary a/src/d3dren/shared/pixelformat.cpp b/src/d3dren/shared/pixelformat.cpp
---- a/src/d3dren/shared/pixelformat.cpp	2026-11-05 12:26:25.649090646 -0300
-+++ b/src/d3dren/shared/pixelformat.cpp	2026-11-05 12:26:26.143340102 -0300
+--- a/src/d3dren/shared/pixelformat.cpp	2026-11-05 15:19:12.274008227 -0300
++++ b/src/d3dren/shared/pixelformat.cpp	2026-11-05 15:19:12.836295654 -0300
 @@ -7,6 +7,9 @@
  // colour tables, and the pixelformat object (engine twin src/shared/pixelformat.cpp).  Several original objects: size
  // objects (packed COMDATs, no padding), so FLAGS /O1 /Ob2 for all of them.
@@ -236,8 +236,8 @@ diff -ruN --binary a/src/d3dren/shared/pixelformat.cpp b/src/d3dren/shared/pixel
  				}
  			}
 diff -ruN --binary a/src/d3dren/sys/d3d/common_draw.cpp b/src/d3dren/sys/d3d/common_draw.cpp
---- a/src/d3dren/sys/d3d/common_draw.cpp	2026-11-05 12:26:25.649164350 -0300
-+++ b/src/d3dren/sys/d3d/common_draw.cpp	2026-11-05 12:26:26.109317929 -0300
+--- a/src/d3dren/sys/d3d/common_draw.cpp	2026-11-05 15:19:12.274282529 -0300
++++ b/src/d3dren/sys/d3d/common_draw.cpp	2026-11-05 15:19:12.799295840 -0300
 @@ -585,12 +585,14 @@
  	short control;
  
@@ -254,8 +254,8 @@ diff -ruN --binary a/src/d3dren/sys/d3d/common_draw.cpp b/src/d3dren/sys/d3d/com
  	d3d_ReadConsoleVariables();
  
 diff -ruN --binary a/src/d3dren/sys/d3d/setupmodel.cpp b/src/d3dren/sys/d3d/setupmodel.cpp
---- a/src/d3dren/sys/d3d/setupmodel.cpp	2026-11-05 12:26:25.649776923 -0300
-+++ b/src/d3dren/sys/d3d/setupmodel.cpp	2026-11-05 12:26:26.134143226 -0300
+--- a/src/d3dren/sys/d3d/setupmodel.cpp	2026-11-05 15:19:12.278150361 -0300
++++ b/src/d3dren/sys/d3d/setupmodel.cpp	2026-11-05 15:19:12.825612591 -0300
 @@ -535,7 +535,12 @@
  
  	if (m_pModel->m_bNormalRef)
@@ -270,8 +270,8 @@ diff -ruN --binary a/src/d3dren/sys/d3d/setupmodel.cpp b/src/d3dren/sys/d3d/setu
  			mInvTransform = g_ViewParams.m_mInvView * mInvTransform;
  		mInvTransform = ~mInvTransform;
 diff -ruN --binary a/src/d3dren/unk/100323f9.cpp b/src/d3dren/unk/100323f9.cpp
---- a/src/d3dren/unk/100323f9.cpp	2026-11-05 12:26:25.650123714 -0300
-+++ b/src/d3dren/unk/100323f9.cpp	2026-11-05 12:26:26.198435344 -0300
+--- a/src/d3dren/unk/100323f9.cpp	2026-11-05 15:19:12.279946534 -0300
++++ b/src/d3dren/unk/100323f9.cpp	2026-11-05 15:19:12.899574025 -0300
 @@ -162,7 +162,16 @@
  	pEnd = (uint32 *)((uint8 *)pIn + nBytes);
  	while (pCur < pEnd)
@@ -290,8 +290,8 @@ diff -ruN --binary a/src/d3dren/unk/100323f9.cpp b/src/d3dren/unk/100323f9.cpp
  		{
  			nCount = *(uint8 *)pCur;
 diff -ruN --binary a/src/d3dren/unk/100329b0.cpp b/src/d3dren/unk/100329b0.cpp
---- a/src/d3dren/unk/100329b0.cpp	2026-11-05 12:26:25.650159626 -0300
-+++ b/src/d3dren/unk/100329b0.cpp	2026-11-05 12:26:26.191069612 -0300
+--- a/src/d3dren/unk/100329b0.cpp	2026-11-05 15:19:12.280169299 -0300
++++ b/src/d3dren/unk/100329b0.cpp	2026-11-05 15:19:12.891395334 -0300
 @@ -21,6 +21,9 @@
  // gets a descriptive local name.
  inline int MulHigh(int a, int b)
@@ -311,8 +311,8 @@ diff -ruN --binary a/src/d3dren/unk/100329b0.cpp b/src/d3dren/unk/100329b0.cpp
  
  // guess: the context of one dynamic light on one polygon's lightmap (0x64 bytes, a stack object of FUN_10032c40 and
 diff -ruN --binary a/src/kernel/sys/win/dsys_interface.cpp b/src/kernel/sys/win/dsys_interface.cpp
---- a/src/kernel/sys/win/dsys_interface.cpp	2026-11-05 12:26:25.650858938 -0300
-+++ b/src/kernel/sys/win/dsys_interface.cpp	2026-11-05 12:26:25.927779762 -0300
+--- a/src/kernel/sys/win/dsys_interface.cpp	2026-11-05 15:19:12.283031771 -0300
++++ b/src/kernel/sys/win/dsys_interface.cpp	2026-11-05 15:19:12.603395401 -0300
 @@ -426,6 +426,11 @@
  
  	pList = LTNULL;
@@ -326,8 +326,8 @@ diff -ruN --binary a/src/kernel/sys/win/dsys_interface.cpp b/src/kernel/sys/win/
  	if(handle != -1)
  	{
 diff -ruN --binary a/src/kernel/sys/win/load_pcx.cpp b/src/kernel/sys/win/load_pcx.cpp
---- a/src/kernel/sys/win/load_pcx.cpp	2026-11-05 12:26:25.650923314 -0300
-+++ b/src/kernel/sys/win/load_pcx.cpp	2026-11-05 12:26:25.916737044 -0300
+--- a/src/kernel/sys/win/load_pcx.cpp	2026-11-05 15:19:12.283589248 -0300
++++ b/src/kernel/sys/win/load_pcx.cpp	2026-11-05 15:19:12.591995434 -0300
 @@ -39,6 +39,17 @@
  
  	// Read in the header.
@@ -347,8 +347,8 @@ diff -ruN --binary a/src/kernel/sys/win/load_pcx.cpp b/src/kernel/sys/win/load_p
  	{
  		return LTFALSE;
 diff -ruN --binary a/src/lithshared/rezmgr/rezmgr.cpp b/src/lithshared/rezmgr/rezmgr.cpp
---- a/src/lithshared/rezmgr/rezmgr.cpp	2026-11-05 12:26:25.652429049 -0300
-+++ b/src/lithshared/rezmgr/rezmgr.cpp	2026-11-05 12:26:25.993592071 -0300
+--- a/src/lithshared/rezmgr/rezmgr.cpp	2026-11-05 15:19:12.291825741 -0300
++++ b/src/lithshared/rezmgr/rezmgr.cpp	2026-11-05 15:19:12.673107932 -0300
 @@ -52,6 +52,21 @@
    BYTE  IsSorted;           // If 0 then data is not sorted if 1 then it is sorted
  };
@@ -458,8 +458,8 @@ diff -ruN --binary a/src/lithshared/rezmgr/rezmgr.cpp b/src/lithshared/rezmgr/re
    // store header values in RezMgr class
    if (Header.LargestKeyAry > m_nLargestKeyAry) m_nLargestKeyAry = Header.LargestKeyAry;
 diff -ruN --binary a/src/model/model_load.cpp b/src/model/model_load.cpp
---- a/src/model/model_load.cpp	2026-11-05 12:26:25.651474292 -0300
-+++ b/src/model/model_load.cpp	2026-11-05 12:26:25.977824248 -0300
+--- a/src/model/model_load.cpp	2026-11-05 15:19:12.287104169 -0300
++++ b/src/model/model_load.cpp	2026-11-05 15:19:12.656977526 -0300
 @@ -66,7 +66,14 @@
  		return LTFALSE;
  
@@ -476,8 +476,8 @@ diff -ruN --binary a/src/model/model_load.cpp b/src/model/model_load.cpp
  	if(!m_Children.SetSizeInit4(m_pNode->NumChildren(), LTNULL, GetModel()->GetAlloc()))
  		return LTFALSE;
 diff -ruN --binary a/src/server/game_serialize.cpp b/src/server/game_serialize.cpp
---- a/src/server/game_serialize.cpp	2026-11-05 12:26:25.652094744 -0300
-+++ b/src/server/game_serialize.cpp	2026-11-05 12:26:26.048668951 -0300
+--- a/src/server/game_serialize.cpp	2026-11-05 15:19:12.290215029 -0300
++++ b/src/server/game_serialize.cpp	2026-11-05 15:19:12.732274532 -0300
 @@ -1012,3 +1012,19 @@
  	pStream->SeekTo(nextObjectPos);
  	return LT_OK;
@@ -499,8 +499,8 @@ diff -ruN --binary a/src/server/game_serialize.cpp b/src/server/game_serialize.c
 +}
 +#endif
 diff -ruN --binary a/src/server/s_client.cpp b/src/server/s_client.cpp
---- a/src/server/s_client.cpp	2026-11-05 12:26:25.652166046 -0300
-+++ b/src/server/s_client.cpp	2026-11-05 12:26:26.050129831 -0300
+--- a/src/server/s_client.cpp	2026-11-05 15:19:12.290350069 -0300
++++ b/src/server/s_client.cpp	2026-11-05 15:19:12.734827592 -0300
 @@ -1154,7 +1154,11 @@
  
  	if (g_CV_DelimitPackets)
@@ -514,8 +514,8 @@ diff -ruN --binary a/src/server/s_client.cpp b/src/server/s_client.cpp
  }
  
 diff -ruN --binary a/src/server/servermgr.cpp b/src/server/servermgr.cpp
---- a/src/server/servermgr.cpp	2026-11-05 12:26:25.651746581 -0300
-+++ b/src/server/servermgr.cpp	2026-11-05 12:26:26.046512254 -0300
+--- a/src/server/servermgr.cpp	2026-11-05 15:19:12.288202777 -0300
++++ b/src/server/servermgr.cpp	2026-11-05 15:19:12.730056956 -0300
 @@ -31,8 +31,11 @@
  #include "s_client.h"
  #include "server_extradata.h"
@@ -574,8 +574,8 @@ diff -ruN --binary a/src/server/servermgr.cpp b/src/server/servermgr.cpp
  
  // Template code the peer auth leaves behind.
 diff -ruN --binary a/src/server/s_object.cpp b/src/server/s_object.cpp
---- a/src/server/s_object.cpp	2026-11-05 12:26:25.651838855 -0300
-+++ b/src/server/s_object.cpp	2026-11-05 12:26:26.052863097 -0300
+--- a/src/server/s_object.cpp	2026-11-05 15:19:12.288765608 -0300
++++ b/src/server/s_object.cpp	2026-11-05 15:19:12.736936182 -0300
 @@ -462,6 +462,9 @@
  			else
  			{
@@ -587,8 +587,8 @@ diff -ruN --binary a/src/server/s_object.cpp b/src/server/s_object.cpp
  
  			pProp->m_pNext = g_pServerMgr->m_pCurProps;
 diff -ruN --binary a/src/shared/collision.cpp b/src/shared/collision.cpp
---- a/src/shared/collision.cpp	2026-11-05 12:26:25.652955549 -0300
-+++ b/src/shared/collision.cpp	2026-11-05 12:26:25.854579674 -0300
+--- a/src/shared/collision.cpp	2026-11-05 15:19:12.296008008 -0300
++++ b/src/shared/collision.cpp	2026-11-05 15:19:12.527430091 -0300
 @@ -110,6 +110,12 @@
  // The radius of the moving box (from its dims).
  // GLOBAL: LITHTECH 0x004e0494
@@ -603,8 +603,8 @@ diff -ruN --binary a/src/shared/collision.cpp b/src/shared/collision.cpp
  // Profiling.
  // GLOBAL: LITHTECH 0x004e24ac
 diff -ruN --binary a/src/shared/dtxmgr.cpp b/src/shared/dtxmgr.cpp
---- a/src/shared/dtxmgr.cpp	2026-11-05 12:26:25.652760360 -0300
-+++ b/src/shared/dtxmgr.cpp	2026-11-05 12:26:25.824945450 -0300
+--- a/src/shared/dtxmgr.cpp	2026-11-05 15:19:12.294558716 -0300
++++ b/src/shared/dtxmgr.cpp	2026-11-05 15:19:12.495346214 -0300
 @@ -191,6 +191,17 @@
  	uint32 y, size;
  
@@ -661,8 +661,8 @@ diff -ruN --binary a/src/shared/dtxmgr.cpp b/src/shared/dtxmgr.cpp
  				memcpy(&pSection->m_Header, &sectionHeader, sizeof(pSection->m_Header));
  				pStream->Read(pSection->m_Data, sectionHeader.m_DataLen);
 diff -ruN --binary a/src/shared/lmessage.cpp b/src/shared/lmessage.cpp
---- a/src/shared/lmessage.cpp	2026-11-05 12:26:25.653129070 -0300
-+++ b/src/shared/lmessage.cpp	2026-11-05 12:26:25.778368401 -0300
+--- a/src/shared/lmessage.cpp	2026-11-05 15:19:12.297394833 -0300
++++ b/src/shared/lmessage.cpp	2026-11-05 15:19:12.447496840 -0300
 @@ -480,6 +480,14 @@
  	return LT_OK;
  }
@@ -679,8 +679,8 @@ diff -ruN --binary a/src/shared/lmessage.cpp b/src/shared/lmessage.cpp
  LTRESULT LMessageImpl::GetStatus(uint32 &flags)
  {
 diff -ruN --binary a/src/shared/pixelformat.cpp b/src/shared/pixelformat.cpp
---- a/src/shared/pixelformat.cpp	2026-11-05 12:26:25.652725054 -0300
-+++ b/src/shared/pixelformat.cpp	2026-11-05 12:26:25.843476427 -0300
+--- a/src/shared/pixelformat.cpp	2026-11-05 15:19:12.293917304 -0300
++++ b/src/shared/pixelformat.cpp	2026-11-05 15:19:12.516703195 -0300
 @@ -2,6 +2,9 @@
  // Talon differences: FMConvertRequest::m_Flags (CONVERT_OR) instead of a transparent color,
  // no 24-bit format, no m_nBPP (byte sizes come from tables), out-of-line PFormat accessors.
@@ -736,8 +736,8 @@ diff -ruN --binary a/src/shared/pixelformat.cpp b/src/shared/pixelformat.cpp
  				}
  			}
 diff -ruN --binary a/src/shared/rotation_stream.cpp b/src/shared/rotation_stream.cpp
---- a/src/shared/rotation_stream.cpp	2026-11-05 12:26:25.653368002 -0300
-+++ b/src/shared/rotation_stream.cpp	2026-11-05 12:26:25.856928822 -0300
+--- a/src/shared/rotation_stream.cpp	2026-11-05 15:19:12.299017380 -0300
++++ b/src/shared/rotation_stream.cpp	2026-11-05 15:19:12.529878366 -0300
 @@ -9,4 +9,7 @@
  	pStream->Read(&rot.m_Quat[1], sizeof(float));
  	pStream->Read(&rot.m_Quat[2], sizeof(float));
@@ -747,8 +747,8 @@ diff -ruN --binary a/src/shared/rotation_stream.cpp b/src/shared/rotation_stream
 +#endif
  }
 diff -ruN --binary a/src/sound/wave.cpp b/src/sound/wave.cpp
---- a/src/sound/wave.cpp	2026-11-05 12:26:25.653532559 -0300
-+++ b/src/sound/wave.cpp	2026-11-05 12:26:25.738437139 -0300
+--- a/src/sound/wave.cpp	2026-11-05 15:19:12.300574613 -0300
++++ b/src/sound/wave.cpp	2026-11-05 15:19:12.406843399 -0300
 @@ -4,6 +4,13 @@
  #include "wave.h"
  #include "iltstream.h"
@@ -848,8 +848,8 @@ diff -ruN --binary a/src/sound/wave.cpp b/src/sound/wave.cpp
  					break;
  			}
 diff -ruN --binary a/src/world/de_mainworld.cpp b/src/world/de_mainworld.cpp
---- a/src/world/de_mainworld.cpp	2026-11-05 12:26:25.653564597 -0300
-+++ b/src/world/de_mainworld.cpp	2026-11-05 12:26:25.767454880 -0300
+--- a/src/world/de_mainworld.cpp	2026-11-05 15:19:12.300773982 -0300
++++ b/src/world/de_mainworld.cpp	2026-11-05 15:19:12.436547126 -0300
 @@ -790,6 +790,11 @@
  		{
  			pStream->Read(&pLeaf->m_Polies[k], 2);

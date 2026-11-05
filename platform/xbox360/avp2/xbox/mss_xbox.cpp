@@ -17,6 +17,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "mss.h"
+#include "bink_ff.h"
+extern "C" void avp360_music_mix(float *left, float *right, int frames);
 #include "xaudio.h"
 
 // ---------------------------------------------------------------- objetos
@@ -392,6 +394,9 @@ static void mix(float *left, float *right, void *)
 				mix_object(o, left, right);
 		}
 	}
+	// Movie sound (xbox/bink_ff.c) and DirectMusic (xbox/ltdirectmusic_xbox.cpp) render outside the MSS objects.
+	binkff_mix(left, right, XAUDIO_FRAME);
+	avp360_music_mix(left, right, XAUDIO_FRAME);
 	for (int i = 0; i < XAUDIO_FRAME; i++)
 	{
 		left[i] = left[i] > 1.0f ? 1.0f : left[i] < -1.0f ? -1.0f : left[i];

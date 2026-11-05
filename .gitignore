@@ -10,7 +10,7 @@ build-work/
 *.idb
 *.ppm
 avp_menu.bin
-avp_opcoes.cfg
+avp_options.cfg
 
 # Dados e midia dos jogos: cada um usa os seus (nunca vao para o repositorio)
 AvP360_Xbox360/
@@ -26,11 +26,13 @@ Aliens Versus Predator 2 (Gold Edition)/
 # Codigo de terceiros: o build.sh baixa os repositorios publicos no commit fixo e aplica platform/xbox360/avp2/patches/
 NOLF-Reconstructed-master/
 nolfsrc-master/
+dmusic-master/
 NOLFSource003.exe
 httpsgithub.com*.txt
 
 # Codigo-fonte oficial do AvP2 v1.0.9.6 e ferramentas da Monolith: a licenca proibe redistribuir; cada um usa o seu
 proj/
+si_avp2_sourcecode_v1/
 Lith22tools/
 AvP2 Source EULA.doc
 

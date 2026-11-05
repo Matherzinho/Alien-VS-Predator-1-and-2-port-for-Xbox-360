@@ -1,6 +1,6 @@
 diff -ruN --binary a/lithfontmgr/lithbitmapfont.cpp b/lithfontmgr/lithbitmapfont.cpp
---- a/lithfontmgr/lithbitmapfont.cpp	2026-11-05 12:26:26.774330098 -0300
-+++ b/lithfontmgr/lithbitmapfont.cpp	2026-11-05 12:26:27.096509007 -0300
+--- a/lithfontmgr/lithbitmapfont.cpp	2026-11-05 15:19:13.487924609 -0300
++++ b/lithfontmgr/lithbitmapfont.cpp	2026-11-05 15:19:14.371394990 -0300
 @@ -811,7 +811,8 @@
  
  	// Figure out which line we're currently drawing
@@ -12,8 +12,8 @@ diff -ruN --binary a/lithfontmgr/lithbitmapfont.cpp b/lithfontmgr/lithbitmapfont
  		if (m_dwFlags & LTF_TIMED_LETTERS)
  			fTime += m_lfFD->pTimes[i];
 diff -ruN --binary a/lithfontmgr/lithfontmgr.cpp b/lithfontmgr/lithfontmgr.cpp
---- a/lithfontmgr/lithfontmgr.cpp	2026-11-05 12:26:26.774383242 -0300
-+++ b/lithfontmgr/lithfontmgr.cpp	2026-11-05 12:26:27.093795385 -0300
+--- a/lithfontmgr/lithfontmgr.cpp	2026-11-05 15:19:13.488192708 -0300
++++ b/lithfontmgr/lithfontmgr.cpp	2026-11-05 15:19:14.369070262 -0300
 @@ -85,7 +85,8 @@
  
  	// Clear the font and cursor lists (loops, not memset: the second memset
@@ -25,8 +25,8 @@ diff -ruN --binary a/lithfontmgr/lithfontmgr.cpp b/lithfontmgr/lithfontmgr.cpp
  
  	for (i = 0; i < LTF_MGR_MAX_CURSORS; i++)
 diff -ruN --binary a/lithfontmgr/lithsystemfont.cpp b/lithfontmgr/lithsystemfont.cpp
---- a/lithfontmgr/lithsystemfont.cpp	2026-11-05 12:26:26.774399066 -0300
-+++ b/lithfontmgr/lithsystemfont.cpp	2026-11-05 12:26:27.099302308 -0300
+--- a/lithfontmgr/lithsystemfont.cpp	2026-11-05 15:19:13.488267382 -0300
++++ b/lithfontmgr/lithsystemfont.cpp	2026-11-05 15:19:14.374604040 -0300
 @@ -429,7 +429,8 @@
  
  	// Figure out which line we're currently drawing
