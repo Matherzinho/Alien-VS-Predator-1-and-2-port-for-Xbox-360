@@ -5,7 +5,8 @@
 //    (set_sample_file; IMA ADPCM e decodificado ao carregar), volume 0..127, pan 0..127, loops por bloco;
 //  - amostras 3D: o mesmo, com o ganho pela distancia ao ouvinte como no Miles (cheio ate a distancia minima, depois
 //    minima/distancia, mudo alem da maxima), pan pela orientacao do ouvinte e abafado pela obstrucao/oclusao;
-//  - streams: o WAV lido inteiro do handle que o soundmgr passa no nome ("\\\\<handle>").
+//  - streams: WAV PCM lido aos poucos (anel por stream + thread de leitura) do handle que o soundmgr passa no nome
+//    ("\\\\<handle>"). As faixas de musica do AvP2 tem ate 25 MB cada e uma fase abre umas 25: nao cabem na memoria.
 // O "provedor 3D" anuncia os nomes que o soundmgr conhece, todos o mesmo, para qualquer configuracao do PC servir.
 // Ainda nao: MP3 (AIL_decompress_ASI), reverb/EAX, filtros.
 //
@@ -24,7 +25,25 @@ extern "C" void avp360_music_mix(float *left, float *right, int frames);
 // ---------------------------------------------------------------- objetos
 
 enum { OBJ_SAMPLE = 1, OBJ_SAMPLE3D, OBJ_STREAM, OBJ_LISTENER };
-enum { MAX_OBJECTS = 160, USER_SLOTS = 8 };
+enum { MAX_OBJECTS = 256, USER_SLOTS = 8 };
+
+// Posicoes em quadros "virtuais": crescem sem voltar, e o quadro do arquivo e v % frames (loop).
+// O mixer so mexe em rd; o leitor so em wr (e nos dois ao atender um seek, com g_Lock).
+struct XStream
+{
+	HANDLE h;			// do soundmgr, que o fecha depois de AIL_close_stream
+	U32 dataOff, filePos;	// absolutos no arquivo
+	U32 frames, frameBytes;
+	U8 silence;
+	U8 *ring;
+	volatile U32 rd, wr;
+	U32 base;			// inicio virtual da volta em que a contagem de loops foi dada
+	volatile bool busy;	// leitura em andamento (sem g_Lock)
+	bool seek, mute;
+	U32 seekTo;
+	bool own, dead;		// o handle e nosso; dead: fechado no meio de uma leitura, o leitor libera
+};
+enum { RING_FRAMES = 1 << 16, READ_FRAMES = 1 << 13 };
 
 struct XObj
 {
@@ -35,6 +54,7 @@ struct XObj
 	const U8 *data;
 	U32 len;
 	U8 *owned;			// decodificado/lido por nos: liberado com o objeto
+	XStream *stream;	// OBJ_STREAM lido aos poucos (data fica NULL)
 	int channels, bits;
 	U32 rate;
 
@@ -338,6 +358,11 @@ static void mix_object(XObj *o, float *left, float *right)
 		return;
 	}
 	const U32 frames = o->len / frameBytes;
+	if (!frames)
+	{
+		o->status = SMP_DONE;
+		return;
+	}
 	U32 endFrame = o->loopEnd < 0 ? frames : (U32)o->loopEnd / frameBytes;
 	if (endFrame > frames || endFrame == 0)
 		endFrame = frames;
@@ -346,6 +371,44 @@ static void mix_object(XObj *o, float *left, float *right)
 		startFrame = 0;
 	float gl, gr;
 	gains(o, &gl, &gr);
+	const bool audible = gl != 0.0f || gr != 0.0f;
+	// PCM at the output rate needs neither resampling nor floating-point position conversion per sample.
+	// Process up to each loop boundary so finite loops and the final full-file pass keep their Miles semantics.
+	if (o->rate == XAUDIO_RATE && o->pos >= 0 && o->pos <= 0xffffffffu && o->pos == (U32)o->pos)
+	{
+		U32 pos = (U32)o->pos;
+		for (int i = 0; i < XAUDIO_FRAME; )
+		{
+			const U32 limit = o->loops == 1 ? frames : endFrame;
+			if (pos >= limit)
+			{
+				if (o->loops == 1)
+				{
+					o->pos = pos;
+					o->status = SMP_DONE;
+					return;
+				}
+				if (o->loops > 1)
+					o->loops--;
+				pos = startFrame + (pos - limit);
+				if (pos >= limit)
+					pos = startFrame;
+			}
+			const U32 count = (U32)(XAUDIO_FRAME - i) < limit - pos ? (U32)(XAUDIO_FRAME - i) : limit - pos;
+			if (audible)
+				for (U32 j = 0; j < count; j++)
+				{
+					float l = sample_at(o, pos + j, 0);
+					float r = o->channels > 1 ? sample_at(o, pos + j, 1) : l;
+					left[i + j] += l * gl;
+					right[i + j] += r * gr;
+				}
+			pos += count;
+			i += count;
+		}
+		o->pos = pos;
+		return;
+	}
 	const double step = (double)o->rate / XAUDIO_RATE;
 	for (int i = 0; i < XAUDIO_FRAME; i++)
 	{
@@ -364,6 +427,11 @@ static void mix_object(XObj *o, float *left, float *right)
 			if (o->pos >= limit)
 				o->pos = startFrame;
 		}
+		if (!audible)
+		{
+			o->pos += step;
+			continue;
+		}
 		U32 f0 = (U32)o->pos;
 		U32 f1 = f0 + 1 < frames ? f0 + 1 : f0;
 		float t = (float)(o->pos - f0);
@@ -380,6 +448,129 @@ static void mix_object(XObj *o, float *left, float *right)
 	}
 }
 
+static inline U32 stream_end(const XObj *o)
+{
+	const XStream *s = o->stream;
+	if (o->loops <= 0) return 0xFFFFFFFFu;
+	const uint64_t end = s->base + (uint64_t)o->loops * s->frames;
+	return end > 0xFFFFFFFFu ? 0xFFFFFFFFu : (U32)end;
+}
+
+static inline float ring_sample(const XObj *o, U32 v, int ch)
+{
+	const U8 *p = o->stream->ring + (size_t)(v & (RING_FRAMES - 1)) * o->stream->frameBytes;
+	return o->bits == 16 ? (S16)le16(p + 2 * ch) * (1.0f / 32768.0f) : ((int)p[ch] - 128) * (1.0f / 128.0f);
+}
+
+// Read only published ring frames while the mixer is locked. No disk IO or allocation.
+extern "C" float avp360_stream_amplitude(void *handle)
+{
+    Guard guard;
+    XObj *o = NULL;
+    for (int i=0; i<MAX_OBJECTS; ++i)
+        if (handle == &g_Obj[i]) { o=&g_Obj[i]; break; }
+    if (!o || o->kind != OBJ_STREAM || !o->stream || o->status != SMP_PLAYING || o->paused)
+        return 0.0f;
+    const XStream *s=o->stream;
+    if (s->seek || s->mute) return 0.0f;
+    const U32 start=(U32)o->pos;
+    const U32 wr=__atomic_load_n(&s->wr,__ATOMIC_ACQUIRE);
+    if (start < s->rd || start >= wr) return 0.0f;
+    U32 count=wr-start;
+    if (count > o->rate/20) count=o->rate/20;
+    const U32 end=stream_end(o);
+    if (start >= end) return 0.0f;
+    if (count > end-start) count=end-start;
+    double sum=0;
+    for (U32 i=0; i<count; ++i)
+        for (int ch=0; ch<o->channels; ++ch)
+            sum+=fabsf(ring_sample(o,start+i,ch));
+    return count ? (float)(sum/(count*o->channels)) : 0.0f;
+}
+
+static void stream_seek(XObj *o, U32 v)
+{
+	XStream *s = o->stream;
+	v %= s->frames;
+	o->pos = v;
+	s->base = 0;
+	s->seek = true;
+	s->seekTo = v;
+}
+
+static void mix_stream(XObj *o, float *left, float *right)
+{
+	XStream *s = o->stream;
+	const double step = (double)o->rate / XAUDIO_RATE;
+	const U32 end = stream_end(o);
+	float gl, gr;
+	gains(o, &gl, &gr);
+	if (gl <= 0.0f && gr <= 0.0f)
+	{
+		// Mudo: o tempo anda, mas nada e lido do disco.
+		s->mute = true;
+		o->pos += step * XAUDIO_FRAME;
+		if (o->pos >= end)
+			o->status = SMP_DONE;
+		return;
+	}
+	if (s->mute)
+	{
+		s->mute = false;
+		U32 v = (U32)o->pos;
+		if (v < s->rd || v >= __atomic_load_n(&s->wr, __ATOMIC_ACQUIRE))
+		{
+			s->seek = true;
+			s->seekTo = v;
+		}
+	}
+	if (s->seek)
+		return;	// o leitor ainda nao atendeu
+	const U32 wr = __atomic_load_n(&s->wr, __ATOMIC_ACQUIRE);
+	// At native rate no interpolation or extra lookahead frame is needed.
+	if (o->rate == XAUDIO_RATE && o->pos < end && o->pos == (U32)o->pos)
+	{
+		const U32 start = (U32)o->pos;
+		const U32 limit = wr < end ? wr : end;
+		if (start >= limit) return;
+		const U32 count = limit - start < XAUDIO_FRAME ? limit - start : XAUDIO_FRAME;
+		for (U32 i = 0; i < count; ++i)
+		{
+			const float l = ring_sample(o, start + i, 0);
+			const float r = o->channels > 1 ? ring_sample(o, start + i, 1) : l;
+			left[i] += l * gl;
+			right[i] += r * gr;
+		}
+		s->rd = start + count;
+		o->pos = start + count;
+		if (o->pos >= end) o->status = SMP_DONE;
+		return;
+	}
+	for (int i = 0; i < XAUDIO_FRAME; i++)
+	{
+		if (o->pos >= end) break;
+		U32 f0 = (U32)o->pos, f1 = f0 + 1 < end ? f0 + 1 : f0;
+		if (f0 >= wr || (f1 >= wr && o->pos != f0))
+			break;	// o disco atrasou: silencio, sem pular musica
+		if (f1 >= wr) f1 = f0;
+		float t = (float)(o->pos - f0);
+		float a = ring_sample(o, f0, 0), l = a + (ring_sample(o, f1, 0) - a) * t, r = l;
+		if (o->channels > 1)
+		{
+			float c = ring_sample(o, f0, 1);
+			r = c + (ring_sample(o, f1, 1) - c) * t;
+		}
+		left[i] += l * gl;
+		right[i] += r * gr;
+		o->pos += step;
+	}
+	if (o->pos >= end) {
+		o->pos = end;
+		o->status = SMP_DONE;
+	}
+	s->rd = o->pos < wr ? (U32)o->pos : wr;
+}
+
 static void mix(float *left, float *right, void *)
 {
 	memset(left, 0, XAUDIO_FRAME * sizeof(float));
@@ -391,7 +582,12 @@ static void mix(float *left, float *right, void *)
 			XObj *o = &g_Obj[i];
 			if ((o->kind == OBJ_SAMPLE || o->kind == OBJ_SAMPLE3D || o->kind == OBJ_STREAM) &&
 				o->status == SMP_PLAYING && !o->paused)
-				mix_object(o, left, right);
+				{
+					if (o->stream)
+						mix_stream(o, left, right);
+					else
+						mix_object(o, left, right);
+				}
 		}
 	}
 	// Movie sound (xbox/bink_ff.c) and DirectMusic (xbox/ltdirectmusic_xbox.cpp) render outside the MSS objects.
@@ -406,6 +602,11 @@ static void mix(float *left, float *right, void *)
 
 static void set_ms(XObj *o, S32 ms)
 {
+	if (o->stream)
+	{
+		stream_seek(o, ms > 0 ? (U32)((double)ms * o->rate / 1000.0) : 0);
+		return;
+	}
 	o->pos = ms > 0 ? (double)ms * o->rate / 1000.0 : 0.0;
 }
 
@@ -715,6 +916,221 @@ extern "C" void AILCALL AIL_set_3D_sample_occlusion(H3DSAMPLE S, F32 v) { if (S)
 
 // ---------------------------------------------------------------- streams
 
+// Le n quadros a partir do quadro virtual v (sem dar a volta no arquivo nem no anel).
+static void stream_read(XStream *s, U32 v, U32 n)
+{
+	U8 *dst = s->ring + (size_t)(v & (RING_FRAMES - 1)) * s->frameBytes;
+	const U32 off = s->dataOff + (v % s->frames) * s->frameBytes, bytes = n * s->frameBytes;
+	DWORD got = 0;
+	if (s->filePos != off && SetFilePointer(s->h, (LONG)off, NULL, FILE_BEGIN) == 0xFFFFFFFFu)
+		s->filePos = 0xFFFFFFFFu;
+	else if (!ReadFile(s->h, dst, bytes, &got, NULL) || got > bytes)
+	{
+		got = 0;
+		s->filePos = 0xFFFFFFFFu;
+	}
+	else
+		s->filePos = off + got;
+	if (got < bytes)
+	{
+		// Discard an incomplete PCM frame, including any partial stereo pair.
+		got -= got % s->frameBytes;
+		memset(dst + got, s->silence, bytes - got);
+	}
+}
+
+// Quantos quadros cabem na proxima leitura.
+static U32 stream_room(const XObj *o)
+{
+	const XStream *s = o->stream;
+	const U32 wr = s->wr, end = stream_end(o);
+	if (wr >= end)
+		return 0;
+	U32 n = RING_FRAMES - (wr - s->rd);
+	if (n > READ_FRAMES) n = READ_FRAMES;
+	else if (n < READ_FRAMES) return 0;	// espera abrir um pedaco inteiro
+	const U32 toFile = s->frames - wr % s->frames, toRing = RING_FRAMES - (wr & (RING_FRAMES - 1));
+	if (n > toFile) n = toFile;
+	if (n > toRing) n = toRing;
+	if (n > end - wr) n = end - wr;
+	return n;
+}
+
+static void stream_destroy(XStream *s)
+{
+	if (s->own)
+		CloseHandle(s->h);
+	free(s->ring);
+	free(s);
+}
+
+static void *stream_reader(void *)
+{
+	xthread_move(5);
+	for (;;)
+	{
+		XStream *s = NULL;
+		U32 v = 0, n = 0;
+		{
+			Guard g;
+			U32 least = 0xFFFFFFFFu;
+			for (int i = 0; i < MAX_OBJECTS; i++)
+			{
+				XObj *o = &g_Obj[i];
+				if (o->kind != OBJ_STREAM || !o->stream || o->stream->mute)
+					continue;
+				XStream *c = o->stream;
+				if (c->seek)
+				{
+					c->rd = c->wr = c->seekTo;
+					c->seek = false;
+				}
+				// Primeiro quem esta tocando e com menos na fila.
+				U32 fill = c->wr - c->rd + (o->status == SMP_PLAYING && !o->paused ? 0 : RING_FRAMES);
+				U32 room = fill < least ? stream_room(o) : 0;
+				if (room)
+				{
+					least = fill;
+					s = c;
+					v = c->wr;
+					n = room;
+				}
+			}
+			if (s)
+				s->busy = true;
+		}
+		if (!s)
+		{
+			Sleep(5);
+			continue;
+		}
+		stream_read(s, v, n);
+		__atomic_store_n(&s->wr, v + n, __ATOMIC_RELEASE);
+		if (!s->own)
+		{
+			__atomic_store_n(&s->busy, false, __ATOMIC_RELEASE);	// daqui em diante AIL_close_stream pode liberar s
+			continue;
+		}
+		bool dead;
+		{
+			Guard g;
+			__atomic_store_n(&s->busy, false, __ATOMIC_RELEASE);
+			dead = s->dead;
+		}
+		if (dead)
+			stream_destroy(s);
+	}
+	return NULL;
+}
+
+static bool start_reader()
+{
+	static bool s_reader;
+	if (!s_reader)
+	{
+		pthread_t t;
+		if (pthread_create(&t, NULL, stream_reader, NULL) != 0)
+			return false;
+		pthread_detach(t);
+		s_reader = true;
+	}
+	return true;
+}
+
+// Um som longo do jogo, com o cabecalho ja conhecido: nada e lido na thread do jogo, o leitor enche o anel (o som entra
+// alguns ms depois). Se der certo o handle passa a ser do stream.
+HSTREAM avp360_open_pcm_stream(HANDLE h, U32 dataOff, U32 dataLen, int channels, int bits, U32 rate)
+{
+	if (channels < 1 || channels > 2 || (bits != 8 && bits != 16) || !rate || dataLen > 0xFFFFFFFFu - dataOff || !start_reader())
+		return NULL;
+	XStream *s = (XStream *)calloc(1, sizeof *s);
+	if (!s)
+		return NULL;
+	s->frameBytes = channels * (bits / 8);
+	s->silence = bits == 8 ? 128 : 0;
+	s->frames = dataLen / s->frameBytes;
+	s->h = h;
+	s->filePos = 0xFFFFFFFFu;
+	s->dataOff = dataOff;
+	s->ring = s->frames ? (U8 *)malloc((size_t)RING_FRAMES * s->frameBytes) : NULL;
+	XObj *o = s->ring ? obj_alloc(OBJ_STREAM) : NULL;
+	if (!o)
+	{
+		free(s->ring);
+		free(s);
+		return NULL;
+	}
+	s->own = true;
+	Guard g;
+	o->channels = channels;
+	o->bits = bits;
+	o->rate = rate;
+	o->stream = s;
+	return o;
+}
+
+// WAV PCM grande: abre para leitura aos poucos. NULL: nao serve (o chamador le o arquivo inteiro).
+static XObj *open_streamed(HANDLE h, U32 start)
+{
+	U8 hdr[4096];
+	DWORD got = 0;
+	if (!ReadFile(h, hdr, sizeof hdr, &got, NULL) || got < 44 || memcmp(hdr, "RIFF", 4) != 0 || memcmp(hdr + 8, "WAVE", 4) != 0)
+		return NULL;
+	U32 channels = 0, bits = 0, rate = 0, pos = 12, dataLen = 0;
+	while (pos + 8 <= got)
+	{
+		const U32 len = le32(hdr + pos + 4);
+		if (memcmp(hdr + pos, "data", 4) == 0)
+		{
+			dataLen = len;
+			pos += 8;
+			break;
+		}
+		if (memcmp(hdr + pos, "fmt ", 4) == 0 && len >= 16 && pos + 24 <= got)
+		{
+			if (le16(hdr + pos + 8) != WAVE_FORMAT_PCM)
+				return NULL;
+			channels = le16(hdr + pos + 10);
+			rate = le32(hdr + pos + 12);
+			bits = le16(hdr + pos + 22);
+		}
+		if (len > sizeof hdr)
+			return NULL;
+		pos += 8 + len + (len & 1);
+	}
+	if (channels < 1 || channels > 2 || (bits != 8 && bits != 16) || !rate || dataLen < 256 * 1024 ||
+		start > 0xFFFFFFFFu - pos || dataLen > 0xFFFFFFFFu - start - pos)
+		return NULL;
+
+	if (!start_reader())
+		return NULL;
+	XStream *s = (XStream *)calloc(1, sizeof *s);
+	if (!s)
+		return NULL;
+	s->frameBytes = channels * (bits / 8);
+	s->silence = bits == 8 ? 128 : 0;
+	s->frames = dataLen / s->frameBytes;
+	s->h = h;
+	s->dataOff = start + pos;
+	s->ring = (U8 *)malloc((size_t)RING_FRAMES * s->frameBytes);
+	XObj *o = s->ring ? obj_alloc(OBJ_STREAM) : NULL;
+	if (!o)
+	{
+		free(s->ring);
+		free(s);
+		return NULL;
+	}
+	// O primeiro pedaco ja, para comecar a tocar sem atraso (o leitor ainda nao ve s).
+	stream_read(s, 0, READ_FRAMES);
+	s->wr = READ_FRAMES;
+	Guard g;
+	o->channels = (int)channels;
+	o->bits = (int)bits;
+	o->rate = rate;
+	o->stream = s;
+	return o;
+}
+
 // O soundmgr passa o handle do arquivo (ja posicionado no WAV dentro do .rez) no nome: "\\\\<numero>".
 extern "C" HSTREAM AILCALL AIL_open_stream(HDIGDRIVER, char const *filename, S32)
 {
@@ -727,6 +1143,11 @@ extern "C" HSTREAM AILCALL AIL_open_stream(HDIGDRIVER, char const *filename, S32
 	HANDLE h = (HANDLE)(uintptr_t)strtoul(p, NULL, 10);
 	if (!h || h == INVALID_HANDLE_VALUE)
 		return NULL;
+
+	const U32 start = SetFilePointer(h, 0, NULL, FILE_CURRENT);
+	if (XObj *so = open_streamed(h, start))
+		return so;
+	SetFilePointer(h, (LONG)start, NULL, FILE_BEGIN);
 
 	U8 hdr[12];
 	DWORD got = 0;
@@ -761,13 +1182,38 @@ extern "C" HSTREAM AILCALL AIL_open_stream(HDIGDRIVER, char const *filename, S32
 		free(image);	// ADPCM: obj_load_wav ja decodificou para um buffer proprio
 	return o;
 }
-extern "C" void AILCALL AIL_close_stream(HSTREAM s) { obj_free(O(s)); }
+extern "C" void AILCALL AIL_close_stream(HSTREAM h)
+{
+	if (!h)
+		return;
+	XStream *s;
+	{
+		Guard g;
+		s = O(h)->stream;
+		O(h)->stream = NULL;	// o leitor e o mixer nao o acham mais
+		obj_free(O(h));
+		if (s && s->own && s->busy)
+		{
+			s->dead = true;		// sem esperar o disco na thread do jogo
+			return;
+		}
+	}
+	if (!s)
+		return;
+	// O soundmgr chama com AIL_lock; o leitor termina a leitura em andamento sem precisar dele.
+	while (__atomic_load_n(&s->busy, __ATOMIC_ACQUIRE))
+		Sleep(1);
+	stream_destroy(s);
+}
 extern "C" void AILCALL AIL_start_stream(HSTREAM s)
 {
 	Guard g;
 	if (!s)
 		return;
+	XStream *st = O(s)->stream;
 	O(s)->pos = 0;
+	if (st && (st->rd != 0 || st->seek || st->mute))
+		stream_seek(O(s), 0);
 	O(s)->paused = false;
 	O(s)->status = SMP_PLAYING;
 }
@@ -780,7 +1226,15 @@ extern "C" void AILCALL AIL_pause_stream(HSTREAM s, S32 onoff)
 	if (!onoff)
 		O(s)->status = SMP_PLAYING;
 }
-extern "C" void AILCALL AIL_set_stream_loop_count(HSTREAM s, S32 n) { if (s) O(s)->loops = n; }
+extern "C" void AILCALL AIL_set_stream_loop_count(HSTREAM s, S32 n)
+{
+	Guard g;
+	if (!s)
+		return;
+	O(s)->loops = n;
+	if (XStream *st = O(s)->stream)
+		st->base = (U32)O(s)->pos / st->frames * st->frames;	// conta a partir da volta atual
+}
 extern "C" void AILCALL AIL_set_stream_ms_position(HSTREAM s, S32 ms) { Guard g; if (s) set_ms(O(s), ms); }
 extern "C" void AILCALL AIL_set_stream_playback_rate(HSTREAM s, S32 r) { if (s && r > 0) O(s)->rate = (U32)r; }
 extern "C" void AILCALL AIL_set_stream_volume(HSTREAM s, S32 v) { if (s) O(s)->volume = v; }

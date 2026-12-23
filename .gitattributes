@@ -1,0 +1,2 @@
+# Preserve whitespace from the original trees inside unified patches.
+*.patch -whitespace

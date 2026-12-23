@@ -1,6 +1,6 @@
 diff -ruN --binary a/include/dmusic.h b/include/dmusic.h
---- a/include/dmusic.h	2026-11-05 15:19:14.714995534 -0300
-+++ b/include/dmusic.h	2026-11-05 15:19:14.738980945 -0300
+--- a/include/dmusic.h	2026-12-18 11:31:42.752749762 -0300
++++ b/include/dmusic.h	2026-12-18 11:31:42.843680067 -0300
 @@ -620,4 +620,21 @@
  /// \param vol The new volume to set (between 0 and 1).
  DMAPI void DmPerformance_setVolume(DmPerformance* slf, float vol);
@@ -24,25 +24,94 @@ diff -ruN --binary a/include/dmusic.h b/include/dmusic.h
 +
  /// \}
 diff -ruN --binary a/src/Array.c b/src/Array.c
---- a/src/Array.c	2026-11-05 15:19:14.715028642 -0300
-+++ b/src/Array.c	2026-11-05 15:19:14.795394891 -0300
+--- a/src/Array.c	2026-12-18 11:31:42.753011820 -0300
++++ b/src/Array.c	2026-12-18 11:31:43.135707687 -0300
 @@ -10,4 +10,5 @@
  DmArray_IMPLEMENT(DmStyleCache, DmStyle*, DmStyle_release(*itm));
  DmArray_IMPLEMENT(DmDlsCache, DmDls*, DmDls_release(*itm));
  DmArray_IMPLEMENT(DmMessageList, DmMessage, DmMessage_free(itm));
 +DmArray_IMPLEMENT(DmMuteList, DmMute, ); // avp360
  DmArray_IMPLEMENT(DmSynthFontArray, DmSynthFont, tsf_close(itm->syn));
+diff -ruN --binary a/src/Band.c b/src/Band.c
+--- a/src/Band.c	2026-12-18 11:31:42.753155976 -0300
++++ b/src/Band.c	2026-12-18 11:31:43.127591285 -0300
+@@ -35,7 +35,7 @@
+ 		return;
+ 	}
+ 
+-	for (size_t i = 0; i < slf->instruments_len; ++i) {
++	for (size_t i = 0; slf->instruments && i < slf->instruments_len; ++i) {
+ 		DmInstrument_free(&slf->instruments[i]);
+ 	}
+ 
+@@ -116,8 +116,10 @@
+ 			          instrument->reference.name);
+ 		}
+ 
+-		rv = DmLoader_getDownloadableSound(loader, &instrument->reference, &instrument->dls);
+-		if (rv != DmResult_SUCCESS || instrument->dls == NULL) {
++		// avp360: a missing collection only silences its instrument (as in DirectMusic); it used to fail the whole
++		// segment when it happened to be the last instrument of the band.
++		if (DmLoader_getDownloadableSound(loader, &instrument->reference, &instrument->dls) != DmResult_SUCCESS ||
++		    instrument->dls == NULL) {
+ 			continue;
+ 		}
+ 
 diff -ruN --binary a/src/Dls.c b/src/Dls.c
---- a/src/Dls.c	2026-11-05 15:19:14.715084983 -0300
-+++ b/src/Dls.c	2026-11-05 15:19:14.815394887 -0300
-@@ -117,16 +117,23 @@
+--- a/src/Dls.c	2026-12-18 11:31:42.753584913 -0300
++++ b/src/Dls.c	2026-12-18 11:31:43.227641972 -0300
+@@ -35,13 +35,14 @@
+ 		return refs;
+ 	}
+ 
+-	for (uint32_t i = 0; i < slf->instrument_count; ++i) {
++	for (uint32_t i = 0; slf->instruments && i < slf->instrument_count; ++i) {
+ 		DmDlsInstrument_free(&slf->instruments[i]);
+ 	}
+ 
+ 	Dm_free(slf->instruments);
+ 	Dm_free(slf->pool_table);
+ 	Dm_free(slf->wave_table);
++	Dm_free(slf->pcm16);
+ 	Dm_free(slf->backing_memory);
+ 	Dm_free(slf);
+ 	return 0;
+@@ -60,7 +61,7 @@
+ 		return;
+ 	}
+ 
+-	for (size_t i = 0; i < slf->region_count; ++i) {
++	for (size_t i = 0; slf->regions && i < slf->region_count; ++i) {
+ 		DmDlsRegion_free(&slf->regions[i]);
+ 	}
+ 
+@@ -68,7 +69,7 @@
+ 	slf->regions = NULL;
+ 	slf->region_count = 0;
+ 
+-	for (size_t i = 0; i < slf->articulator_count; ++i) {
++	for (size_t i = 0; slf->articulators && i < slf->articulator_count; ++i) {
+ 		DmDlsArticulator_free(&slf->articulators[i]);
+ 	}
+ 
+@@ -90,7 +91,7 @@
+ 		return;
+ 	}
+ 
+-	for (size_t i = 0; i < slf->articulator_count; ++i) {
++	for (size_t i = 0; slf->articulators && i < slf->articulator_count; ++i) {
+ 		DmDlsArticulator_free(&slf->articulators[i]);
+ 	}
+ 
+@@ -117,16 +118,23 @@
  	slf->connection_count = 0;
  }
  
+-static size_t DmDlsWave_decodeShort(DmDlsWave const* slf, float* out, size_t len) {
+-	uint32_t size = slf->pcm_size / 2;
 +// avp360: 16-bit samples are little-endian (read byte by byte for big-endian hosts); 8-bit samples (unsigned, as in
 +// WAVE) are decoded too.
- static size_t DmDlsWave_decodeShort(DmDlsWave const* slf, float* out, size_t len) {
--	uint32_t size = slf->pcm_size / 2;
++static size_t DmDlsWave_decodeShort(DmDlsWave const* slf, int16_t* out, size_t len) {
 +	bool const eight = slf->bits_per_sample == 8;
 +	uint32_t size = eight ? slf->pcm_size : slf->pcm_size / 2;
  	if (out == NULL) {
@@ -55,16 +124,24 @@ diff -ruN --binary a/src/Dls.c b/src/Dls.c
  	for (i = 0; i < size && i < len; ++i) {
 -		out[i] = (float) raw[i] / INT16_MAX;
 +		if (eight) {
-+			out[i] = (float) ((int) raw[i] - 128) / 127.0f;
++			out[i] = (int16_t) (((int) raw[i] - 128) * 256);
 +		} else {
-+			out[i] = (float) (int16_t) Dm_le16(raw + 2 * i) / INT16_MAX;
++			out[i] = (int16_t) Dm_le16(raw + 2 * i);
 +		}
  	}
  
  	return i;
-@@ -161,15 +168,11 @@
+@@ -157,22 +165,21 @@
+ 	(src) += sizeof(*(tgt))
+ 
+ // See https://wiki.multimedia.cx/index.php/Microsoft_ADPCM
+-static uint8_t const* DmDls_decodeAdpcmBlock(uint8_t const* adpcm, float* pcm, uint32_t block_size, int16_t const* coeff1, int16_t const* coeff2) {
++static uint8_t const* DmDls_decodeAdpcmBlock(uint8_t const* adpcm, int16_t* pcm, uint32_t block_size, int16_t const* coeff1, int16_t const* coeff2) {
  	uint8_t block_predictor;
  	DmInt_read(adpcm, &block_predictor);
++	if (block_predictor > 6) {
++		block_predictor = 0; // avp360: damaged block
++	}
  
 -	int16_t delta_;
 -	DmInt_read(adpcm, &delta_);
@@ -81,11 +158,156 @@ diff -ruN --binary a/src/Dls.c b/src/Dls.c
 +	int16_t sample_b = (int16_t) Dm_le16(adpcm + 4);
 +	adpcm += 6;
  
- 	*pcm++ = (float) sample_b / (float) INT16_MAX;
- 	*pcm++ = (float) sample_a / (float) INT16_MAX;
+-	*pcm++ = (float) sample_b / (float) INT16_MAX;
+-	*pcm++ = (float) sample_a / (float) INT16_MAX;
++	*pcm++ = sample_b;
++	*pcm++ = sample_a;
+ 
+ 	int coeff_1 = coeff1[block_predictor];
+ 	int coeff_2 = coeff2[block_predictor];
+@@ -187,7 +194,7 @@
+ 		int predictor = (coeff_1 * sample_a + coeff_2 * sample_b) / 256;
+ 		predictor += nibble * delta;
+ 		predictor = clamp_16bit(predictor);
+-		*pcm++ = (float) predictor / (float) INT16_MAX;
++		*pcm++ = (int16_t) predictor;
+ 		sample_b = sample_a;
+ 		sample_a = (int16_t) (predictor);
+ 		delta = max_s32((ADPCM_ADAPT_TABLE[(b & 0xF0) >> 4] * delta) / 256, 16);
+@@ -197,7 +204,7 @@
+ 		predictor = (coeff_1 * sample_a + coeff_2 * sample_b) / 256;
+ 		predictor += nibble * delta;
+ 		predictor = clamp_16bit(predictor);
+-		*pcm++ = (float) predictor / (float) INT16_MAX;
++		*pcm++ = (int16_t) predictor;
+ 		sample_b = sample_a;
+ 		sample_a = (int16_t) (predictor);
+ 		delta = max_s32((ADPCM_ADAPT_TABLE[b & 0x0F] * delta) / 256, 16);
+@@ -206,7 +213,7 @@
+ 	return adpcm;
+ }
+ 
+-static size_t DmDls_decodeAdpcm(DmDlsWave const* slf, float* out, size_t len) {
++static size_t DmDls_decodeAdpcm(DmDlsWave const* slf, int16_t* out, size_t len) {
+ 	if (slf->channels != 1) {
+ 		Dm_report(DmLogLevel_ERROR,
+ 		          "DmDls: Attempted to decode ADPCM with %d channels; only mono is supported!",
+@@ -214,6 +221,10 @@
+ 		return 0;
+ 	}
+ 
++	if (slf->block_align <= 7) {
++		return 0;
++	}
++
+ 	uint32_t block_count = slf->pcm_size / slf->block_align;
+ 	uint32_t frames_per_block =
+ 	    (uint32_t) (slf->block_align - 6 * slf->channels) * 2 /* two frames per channel from the header */;
+@@ -237,7 +248,7 @@
+ 	return offset;
+ }
+ 
+-size_t DmDls_decodeSamples(DmDlsWave const* slf, float* out, size_t len) {
++size_t DmDls_decodeSamples(DmDlsWave const* slf, int16_t* out, size_t len) {
+ 	switch (slf->format) {
+ 	case DmDlsWaveFormat_PCM:
+ 		return DmDlsWave_decodeShort(slf, out, len);
+@@ -247,3 +258,60 @@
+ 		return 0;
+ 	}
+ }
++
++enum {
++	// The TSF loop and interpolation may read past the end of a sample: 46 zeroes after each (as in a SoundFont).
++	DmInt_SAMPLE_PADDING = 46,
++};
++
++// avp360: upstream kept the compressed bank AND a float copy made by the audio thread at the first band change. The
++// 16-bit samples take half of it, are shared by every synth font, and the file itself is not needed any more.
++static void DmDls_dropInfo(DmInfo* info) {
++	memset(info, 0, sizeof *info);
++	info->inam = "";
++	info->icmt = "";
++	info->icop = "";
++	info->ieng = "";
++	info->isbj = "";
++	info->isft = "";
++	info->date = "";
++}
++
++DmResult DmDls_predecode(DmDls* slf) {
++	size_t total = 0;
++	for (uint32_t i = 0; i < slf->wave_table_size; ++i) {
++		total += DmDls_decodeSamples(&slf->wave_table[i], NULL, 0) + DmInt_SAMPLE_PADDING;
++	}
++
++	slf->pcm16 = Dm_alloc(sizeof(int16_t) * (total + 1));
++	if (slf->pcm16 == NULL) {
++		return DmResult_MEMORY_EXHAUSTED;
++	}
++
++	size_t offset = 0;
++	for (uint32_t i = 0; i < slf->wave_table_size; ++i) {
++		DmDlsWave* wav = &slf->wave_table[i];
++		wav->pcm16_start = (uint32_t) offset;
++		wav->pcm16_length = (uint32_t) DmDls_decodeSamples(wav, slf->pcm16 + offset, total - offset);
++		offset += wav->pcm16_length + DmInt_SAMPLE_PADDING;
++		wav->pcm = NULL;
++		wav->pcm_size = 0;
++	}
++
++	slf->pcm16_length = total;
++	// The names (only used in log messages) point into the file.
++	DmDls_dropInfo(&slf->info);
++	for (uint32_t i = 0; i < slf->wave_table_size; ++i) {
++		DmDls_dropInfo(&slf->wave_table[i].info);
++	}
++	for (uint32_t i = 0; i < slf->instrument_count; ++i) {
++		DmDls_dropInfo(&slf->instruments[i].info);
++		for (uint32_t k = 0; k < slf->instruments[i].region_count; ++k) {
++			DmDls_dropInfo(&slf->instruments[i].regions[k].info);
++		}
++	}
++
++	Dm_free(slf->backing_memory);
++	slf->backing_memory = NULL;
++	return DmResult_SUCCESS;
++}
+diff -ruN --binary a/src/_Dls.h b/src/_Dls.h
+--- a/src/_Dls.h	2026-12-18 11:31:42.754750753 -0300
++++ b/src/_Dls.h	2026-12-18 11:31:42.981418411 -0300
+@@ -178,6 +178,8 @@
+ 
+ 	uint32_t pcm_size;
+ 	uint8_t const* pcm;
++
++	uint32_t pcm16_start, pcm16_length; // avp360: where DmDls.pcm16 has this wave
+ } DmDlsWave;
+ 
+ typedef struct DmDls {
+@@ -196,6 +198,12 @@
+ 
+ 	uint32_t wave_table_size;
+ 	DmDlsWave* wave_table;
++
++	// avp360: every wave decoded to native 16-bit mono samples, 46 zeroes after each (see DmDls_predecode).
++	int16_t* pcm16;
++	size_t pcm16_length;
++
++	char file[64]; // avp360: the name it was loaded by (see DmLoader_getDownloadableSound)
+ } DmDls;
+ 
+ DMINT DmResult DmDls_create(DmDls** slf);
+@@ -212,4 +220,5 @@
+ DMINT void DmDlsArticulator_init(DmDlsArticulator* slf);
+ DMINT void DmDlsArticulator_free(DmDlsArticulator* slf);
+ 
+-DMINT size_t DmDls_decodeSamples(DmDlsWave const* slf, float* out, size_t len);
++DMINT size_t DmDls_decodeSamples(DmDlsWave const* slf, int16_t* out, size_t len);
++DMINT DmResult DmDls_predecode(DmDls* slf);
 diff -ruN --binary a/src/_Internal.h b/src/_Internal.h
---- a/src/_Internal.h	2026-11-05 15:19:14.715254263 -0300
-+++ b/src/_Internal.h	2026-11-05 15:19:14.801167479 -0300
+--- a/src/_Internal.h	2026-12-18 11:31:42.754934873 -0300
++++ b/src/_Internal.h	2026-12-18 11:31:43.162343708 -0300
 @@ -345,6 +345,7 @@
  	DmMessage_TEMPO,
  	DmMessage_CHORD,
@@ -131,8 +353,8 @@ diff -ruN --binary a/src/_Internal.h b/src/_Internal.h
  
  /// \brief Allocate \p len bytes on the heap.
 diff -ruN --binary a/src/io/Common.c b/src/io/Common.c
---- a/src/io/Common.c	2026-11-05 15:19:14.715299895 -0300
-+++ b/src/io/Common.c	2026-11-05 15:19:14.792120749 -0300
+--- a/src/io/Common.c	2026-12-18 11:31:42.755462967 -0300
++++ b/src/io/Common.c	2026-12-18 11:31:43.119295301 -0300
 @@ -8,19 +8,25 @@
  	DmRiff_read(rif, slf->data, sizeof slf->data);
  }
@@ -171,8 +393,8 @@ diff -ruN --binary a/src/io/Common.c b/src/io/Common.c
  
  	out[j] = '\0';
 diff -ruN --binary a/src/io/Segment.c b/src/io/Segment.c
---- a/src/io/Segment.c	2026-11-05 15:19:14.715339944 -0300
-+++ b/src/io/Segment.c	2026-11-05 15:19:14.790036891 -0300
+--- a/src/io/Segment.c	2026-12-18 11:31:42.755876365 -0300
++++ b/src/io/Segment.c	2026-12-18 11:31:43.110522772 -0300
 @@ -267,7 +267,134 @@
  	return DmResult_SUCCESS;
  }
@@ -344,9 +566,131 @@ diff -ruN --binary a/src/io/Segment.c b/src/io/Segment.c
  		}
  
  		DmRiff_reportDone(&cnk);
+diff -ruN --binary a/src/io/Style.c b/src/io/Style.c
+--- a/src/io/Style.c	2026-12-18 11:31:42.756125903 -0300
++++ b/src/io/Style.c	2026-12-18 11:31:43.091822582 -0300
+@@ -252,6 +252,7 @@
+ 
+ 			rv = DmPartList_add(&slf->parts, part);
+ 			if (rv != DmResult_SUCCESS) {
++				DmPart_free(&part);
+ 				return rv;
+ 			}
+ 		} else if (DmRiff_is(&cnk, DM_FOURCC_LIST, DM_FOURCC_PTTN)) {
+@@ -266,6 +267,7 @@
+ 
+ 			rv = DmPatternList_add(&slf->patterns, pttn);
+ 			if (rv != DmResult_SUCCESS) {
++				DmPattern_free(&pttn);
+ 				return rv;
+ 			}
+ 		}
+diff -ruN --binary a/src/Loader.c b/src/Loader.c
+--- a/src/Loader.c	2026-12-18 11:31:42.753706617 -0300
++++ b/src/Loader.c	2026-12-18 11:31:43.070068848 -0300
+@@ -2,6 +2,9 @@
+ // SPDX-License-Identifier: MIT-Modern-Variant
+ #include "_Internal.h"
+ 
++#include <string.h>
++#include <strings.h>
++
+ static void* DmLoader_resolveName(DmLoader* slf, char const* name, size_t* length);
+ 
+ DmResult DmLoader_create(DmLoader** slf, DmLoaderOptions opt) {
+@@ -20,6 +23,7 @@
+ 
+ 	if (mtx_init(&new->lock, mtx_recursive) != thrd_success) {
+ 		Dm_free(new);
++		*slf = NULL;
+ 		return DmResult_MUTEX_ERROR;
+ 	}
+ 
+@@ -116,6 +120,7 @@
+ 	rv = DmSegment_parse(*segment, bytes, length);
+ 	if (rv != DmResult_SUCCESS) {
+ 		DmSegment_release(*segment);
++		*segment = NULL;
+ 		return rv;
+ 	}
+ 
+@@ -127,6 +132,7 @@
+ 	if (rv != DmResult_SUCCESS) {
+ 		Dm_report(DmLogLevel_ERROR, "DmLoader: Automatic download of segment '%s' failed", name);
+ 		DmSegment_release(*segment);
++		*segment = NULL;
+ 		return rv;
+ 	}
+ 
+@@ -150,7 +156,10 @@
+ 	}
+ 
+ 	for (size_t i = 0; i < slf->dls_cache.length; ++i) {
+-		if (!DmGuid_equals(&ref->guid, &slf->dls_cache.data[i]->guid)) {
++		// avp360: AvP2's references carry GUIDs that differ from the files' own: without the name, every instrument
++		// would load the whole collection again.
++		if (!DmGuid_equals(&ref->guid, &slf->dls_cache.data[i]->guid) &&
++		    strcasecmp(ref->file, slf->dls_cache.data[i]->file) != 0) {
+ 			continue;
+ 		}
+ 
+@@ -178,9 +187,15 @@
+ 
+ 	Dm_report(DmLogLevel_DEBUG, "DmLoader: Loading DLS collection '%s'", ref->file);
+ 
++	strncpy((*snd)->file, ref->file, sizeof (*snd)->file - 1);
+ 	rv = DmDls_parse(*snd, bytes, length);
++	if (rv == DmResult_SUCCESS) {
++		// avp360: decode now (while loading), not in the audio thread when the first note needs it.
++		rv = DmDls_predecode(*snd);
++	}
+ 	if (rv != DmResult_SUCCESS) {
+ 		DmDls_release(*snd);
++		*snd = NULL; // avp360: the caller keeps the pointer: a dangling one would be released again later
+ 		return rv;
+ 	}
+ 
+@@ -189,7 +204,13 @@
+ 		return DmResult_MUTEX_ERROR;
+ 	}
+ 
+-	rv = DmDlsCache_add(&slf->dls_cache, DmDls_retain(*snd));
++	rv = DmDlsCache_add(&slf->dls_cache, *snd);
++	if (rv == DmResult_SUCCESS) {
++		DmDls_retain(*snd);
++	} else {
++		DmDls_release(*snd);
++		*snd = NULL;
++	}
+ 
+ 	(void) mtx_unlock(&slf->lock);
+ 	return rv;
+@@ -242,6 +263,7 @@
+ 	rv = DmStyle_parse(*sty, bytes, length);
+ 	if (rv != DmResult_SUCCESS) {
+ 		DmStyle_release(*sty);
++		*sty = NULL;
+ 		return rv;
+ 	}
+ 
+@@ -250,7 +272,13 @@
+ 		return DmResult_MUTEX_ERROR;
+ 	}
+ 
+-	rv = DmStyleCache_add(&slf->style_cache, DmStyle_retain(*sty));
++	rv = DmStyleCache_add(&slf->style_cache, *sty);
++	if (rv == DmResult_SUCCESS) {
++		DmStyle_retain(*sty);
++	} else {
++		DmStyle_release(*sty);
++		*sty = NULL;
++	}
+ 
+ 	(void) mtx_unlock(&slf->lock);
+ 	return rv;
 diff -ruN --binary a/src/Logger.c b/src/Logger.c
---- a/src/Logger.c	2026-11-05 15:19:14.715108665 -0300
-+++ b/src/Logger.c	2026-11-05 15:19:14.813790212 -0300
+--- a/src/Logger.c	2026-12-18 11:31:42.753865723 -0300
++++ b/src/Logger.c	2026-12-18 11:31:43.217312826 -0300
 @@ -13,7 +13,6 @@
  static DmLogLevel DmGlob_logLevel = DmLogLevel_INFO;
  static DmLogHandler* DmGlob_logCallback = NULL;
@@ -371,10 +715,180 @@ diff -ruN --binary a/src/Logger.c b/src/Logger.c
  	DmGlob_logCallback(DmGlob_logContext, lvl, DmGlob_logBuffer);
  
  	va_end(ap);
+diff -ruN --binary a/src/Message.c b/src/Message.c
+--- a/src/Message.c	2026-12-18 11:31:42.754064605 -0300
++++ b/src/Message.c	2026-12-18 11:31:42.967822579 -0300
+@@ -13,6 +13,8 @@
+ 		cpy->band.band = DmBand_retain(slf->band.band);
+ 	} else if (slf->type == DmMessage_STYLE) {
+ 		cpy->style.style = DmStyle_retain(slf->style.style);
++	} else if (slf->type == DmMessage_SEGMENT && slf->segment.segment) {
++		cpy->segment.segment = DmSegment_retain(slf->segment.segment);
+ 	}
+ 
+ 	if (time >= 0) {
+@@ -29,6 +31,8 @@
+ 		DmBand_release(slf->band.band);
+ 	} else if (slf->type == DmMessage_STYLE) {
+ 		DmStyle_release(slf->style.style);
++	} else if (slf->type == DmMessage_SEGMENT && slf->segment.segment) {
++		DmSegment_release(slf->segment.segment);
+ 	}
+ }
+ 
+@@ -57,7 +61,7 @@
+ 
+ static DmResult DmMessageQueue_growQueue(DmMessageQueue* slf) {
+ 	size_t new_capacity =
+-	    slf->queue_capacity != 0 ? slf->queue_capacity + DmInt_MESSAGE_QUEUE_GROWTH : DmInt_MESSAGE_QUEUE_GROWTH;
++	    slf->queue_capacity != 0 ? slf->queue_capacity * 2 : DmInt_MESSAGE_QUEUE_GROWTH; // avp360: was + 100
+ 	DmMessageQueueItem** new_queue = Dm_alloc(sizeof(DmMessageQueueItem*) * new_capacity);
+ 	if (new_queue == NULL) {
+ 		return DmResult_MEMORY_EXHAUSTED;
 diff -ruN --binary a/src/Performance.c b/src/Performance.c
---- a/src/Performance.c	2026-11-05 15:19:14.715157735 -0300
-+++ b/src/Performance.c	2026-11-05 15:19:14.804646862 -0300
-@@ -734,7 +734,8 @@
+--- a/src/Performance.c	2026-12-18 11:31:42.754170776 -0300
++++ b/src/Performance.c	2026-12-18 11:31:43.178370292 -0300
+@@ -128,7 +128,7 @@
+ 	DmMessage msg;
+ 	msg.time = 0;
+ 	msg.type = DmMessage_SEGMENT;
+-	msg.segment.segment = DmSegment_retain(sgt);
++	msg.segment.segment = sgt; // Queue copies retain their own reference.
+ 	msg.segment.loop = 0;
+ 
+ 	if (mtx_lock(&slf->lock) != thrd_success) {
+@@ -432,8 +432,24 @@
+ 	return curve->start_value;
+ }
+ 
++// avp360: how many messages a curve makes. The next pattern clears the queue, so nothing after its start would be heard:
++// P1THEME has curves with durations in the hundreds of millions of ticks, which never finished being generated.
++static uint32_t DmCurve_steps(DmCurve const* curve, uint32_t time, uint32_t end) {
++	if (time >= end) {
++		return 0;
++	}
++
++	if (curve->curve_shape == DmCurveShape_INSTANT) {
++		return 1;
++	}
++
++	uint32_t duration = curve->duration < end - time ? curve->duration : end - time;
++	uint32_t steps = duration / DmInt_CURVE_SPACING;
++	return steps != 0 ? steps : 1;
++}
++
+ static DmResult
+-DmPattern_generateControlChangeCurve(DmCurve* curve, uint32_t time, uint32_t channel, DmMessageQueue* out) {
++DmPattern_generateControlChangeCurve(DmCurve* curve, uint32_t time, uint32_t end, uint32_t channel, DmMessageQueue* out) {
+ 	// Some MIDI control curves have invalid ranges (e.g. -22000 to 127)
+ 	bool start_in_range = curve->start_value >= 0 && curve->start_value <= 127;
+ 	bool end_in_range = curve->end_value >= 0 && curve->end_value <= 127;
+@@ -443,9 +459,10 @@
+ 	}
+ 
+ 	float prev = (float) curve->start_value - 1;
+-	for (uint32_t k = 0; k < (curve->duration / DmInt_CURVE_SPACING); ++k) {
++	uint32_t steps = DmCurve_steps(curve, time, end);
++	for (uint32_t k = 0; k < steps; ++k) {
+ 		uint32_t offset = k * DmInt_CURVE_SPACING;
+-		float phase = (float) offset / (float) curve->duration;
++		float phase = curve->duration != 0 ? (float) offset / (float) curve->duration : 1.0f;
+ 		float value = DmCurve_lerp(curve, phase);
+ 
+ 		DmMessage msg;
+@@ -474,11 +491,12 @@
+ 	return DmResult_SUCCESS;
+ }
+ 
+-static DmResult DmPattern_generatePitchBendCurve(DmCurve* curve, uint32_t time, uint32_t channel, DmMessageQueue* out) {
++static DmResult DmPattern_generatePitchBendCurve(DmCurve* curve, uint32_t time, uint32_t end, uint32_t channel, DmMessageQueue* out) {
+ 	int prev = curve->start_value;
+-	for (uint32_t k = 0; k < (curve->duration / DmInt_CURVE_SPACING); ++k) {
++	uint32_t steps = DmCurve_steps(curve, time, end);
++	for (uint32_t k = 0; k < steps; ++k) {
+ 		uint32_t offset = k * DmInt_CURVE_SPACING;
+-		float phase = (float) offset / (float) curve->duration;
++		float phase = curve->duration != 0 ? (float) offset / (float) curve->duration : 1.0f;
+ 		float value = DmCurve_lerp(curve, phase);
+ 
+ 		DmMessage msg;
+@@ -508,6 +526,7 @@
+ 
+ static DmResult DmPattern_generateCurveMessages(DmPart* part,
+                                                 uint32_t time,
++                                                uint32_t end,
+                                                 uint32_t variation,
+                                                 uint32_t channel,
+                                                 DmMessageQueue* out) {
+@@ -524,10 +543,10 @@
+ 		DmResult rv = DmResult_SUCCESS;
+ 		switch (curve.event_type) {
+ 		case DmCurveType_PITCH_BEND:
+-			rv = DmPattern_generatePitchBendCurve(&curve, time + start, channel, out);
++			rv = DmPattern_generatePitchBendCurve(&curve, time + start, end, channel, out);
+ 			break;
+ 		case DmCurveType_CONTROL_CHANGE:
+-			rv = DmPattern_generateControlChangeCurve(&curve, time + start, channel, out);
++			rv = DmPattern_generateControlChangeCurve(&curve, time + start, end, channel, out);
+ 			break;
+ 		case DmCurveType_MONO_AFTERTOUCH:
+ 		case DmCurveType_POLY_AFTERTOUCH:
+@@ -551,6 +570,7 @@
+                                            DmStyle* sty,
+                                            DmMessage_Chord* chord,
+                                            uint32_t time,
++                                           uint32_t end,
+                                            uint32_t seq,
+                                            DmMessageQueue* out) {
+ 	int64_t variation[UINT8_MAX + 1];
+@@ -590,7 +610,8 @@
+ 		}
+ 
+ 		uint32_t variation_id = (uint32_t) variation[pref->variation_lock_id];
+-		variation_id = 1 << (variation_id % DmPart_getValidVariationCount(part));
++		uint32_t variation_count = DmPart_getValidVariationCount(part);
++		variation_id = 1u << (variation_count != 0 ? variation_id % variation_count : 0); // avp360: A2THEME has parts with 0
+ 
+ 		// Now we need to select the correct sub-chord to use for the pattern
+ 		// by comparing against the sub-chord level of the pattern. By default,
+@@ -609,7 +630,7 @@
+ 			return rv;
+ 		}
+ 
+-		rv = DmPattern_generateCurveMessages(part, time, variation_id, pref->logical_part_id, out);
++		rv = DmPattern_generateCurveMessages(part, time, end, variation_id, pref->logical_part_id, out);
+ 		if (rv != DmResult_SUCCESS) {
+ 			return rv;
+ 		}
+@@ -631,8 +652,16 @@
+ 	DmSynth_reset(&slf->synth);
+ 
+ 	// Generate the new pattern's messages
+-	DmResult rv =
+-	    DmPattern_generateMessages(pttn, slf->style, &slf->chord, slf->time, slf->variation, &slf->music_queue);
++	// avp360: a pattern without length would schedule itself again at the same instant, forever.
++	uint32_t pattern_length = Dm_getMeasureLength(slf->time_signature) * max_s32(pttn->length_measures, 1);
++
++	DmResult rv = DmPattern_generateMessages(pttn,
++	                                         slf->style,
++	                                         &slf->chord,
++	                                         slf->time,
++	                                         slf->time + pattern_length,
++	                                         slf->variation,
++	                                         &slf->music_queue);
+ 	if (rv != DmResult_SUCCESS) {
+ 		return rv;
+ 	}
+@@ -647,8 +676,6 @@
+ 	msg.command.beat = 0;
+ 	msg.command.measure = 0;
+ 
+-	uint32_t pattern_length = Dm_getMeasureLength(slf->time_signature) * pttn->length_measures;
+-
+ 	// Will keep any existing command message and discard the new one.
+ 	rv = DmMessageQueue_add(&slf->music_queue, &msg, slf->time + pattern_length, DmQueueConflict_KEEP);
+ 	if (rv != DmResult_SUCCESS) {
+@@ -734,7 +761,8 @@
  		// The message starts at the indicated message's time but aligned at zero based on the start offset.
  		uint32_t mt = slf->time + m->time - start;
  
@@ -384,7 +898,12 @@ diff -ruN --binary a/src/Performance.c b/src/Performance.c
  			DmMessageQueue_add(&slf->control_queue, m, mt, DmQueueConflict_REPLACE);
  		} else {
  			DmMessageQueue_add(&slf->control_queue, m, mt, DmQueueConflict_APPEND);
-@@ -761,7 +762,53 @@
+@@ -757,13 +785,59 @@
+ 		DmMessage m;
+ 		m.type = DmMessage_SEGMENT;
+ 		m.time = 0;
+-		m.segment.segment = DmSegment_retain(sgt);
++		m.segment.segment = sgt;
  		m.segment.loop = msg->loop + 1;
  
  		DmMessageQueue_add(&slf->control_queue, &m, slf->time + slf->segment->length, DmQueueConflict_KEEP);
@@ -398,14 +917,14 @@ diff -ruN --binary a/src/Performance.c b/src/Performance.c
 +
 +	if (msg->loop == 0 && slf->segment_callback != NULL) {
 +		(void) slf->segment_callback(slf->segment_callback_ctx, DmSegmentEvent_START, sgt);
-+	}
-+}
-+
+ 	}
+ }
+ 
 +// avp360: the pchannel a note/controller of the playing segment goes to, after its mute track; UINT32_MAX = muted.
 +static uint32_t DmPerformance_mapChannel(DmPerformance* slf, uint32_t channel) {
 +	if (slf->segment == NULL || slf->segment->mutes.length == 0) {
 +		return channel;
- 	}
++	}
 +
 +	uint32_t now = slf->time - slf->segment_start;
 +	uint32_t best_time = 0;
@@ -435,10 +954,12 @@ diff -ruN --binary a/src/Performance.c b/src/Performance.c
 +	slf->segment_callback = cb;
 +	slf->segment_callback_ctx = ctx;
 +	(void) mtx_unlock(&slf->lock);
- }
- 
++}
++
  static void DmPerformance_handleMessage(DmPerformance* slf, DmMessage* msg) {
-@@ -822,7 +869,26 @@
+ 	switch (msg->type) {
+ 	case DmMessage_SEGMENT:
+@@ -822,7 +896,26 @@
  
  		slf->chord = msg->chord;
  		break;
@@ -465,7 +986,7 @@ diff -ruN --binary a/src/Performance.c b/src/Performance.c
  		Dm_report(DmLogLevel_TRACE,
  		          "DmPerformance(Message): time=%d type=note-%s channel=%d value=%d velocity=%d",
  		          slf->time,
-@@ -838,6 +904,11 @@
+@@ -838,6 +931,11 @@
  		}
  		break;
  	case DmMessage_CONTROL:
@@ -477,7 +998,7 @@ diff -ruN --binary a/src/Performance.c b/src/Performance.c
  		Dm_report(DmLogLevel_TRACE,
  		          "DmPerformance(Message): time=%d type=control-change channel=%d control=%d value=%f",
  		          slf->time,
-@@ -855,6 +926,11 @@
+@@ -855,6 +953,11 @@
  
  		break;
  	case DmMessage_PITCH_BEND:
@@ -489,9 +1010,29 @@ diff -ruN --binary a/src/Performance.c b/src/Performance.c
  		Dm_report(DmLogLevel_TRACE,
  		          "DmPerformance(Message): time=%d type=pitch-bend channel=%d value=%d",
  		          slf->time,
+@@ -891,8 +994,10 @@
+ 		return DmResult_MUTEX_ERROR;
+ 	}
+ 
++	// avp360: the limit breaks any other cycle of messages that make no time pass (the audio thread must never hang).
+ 	size_t sample = 0;
+-	while (sample < len) {
++	uint32_t handled = 0;
++	while (sample < len && handled++ < 20000) {
+ 
+ 		bool ok_ctrl = DmMessageQueue_get(&slf->control_queue, &msg_ctrl);
+ 		bool ok_midi = DmMessageQueue_get(&slf->music_queue, &msg_midi);
+@@ -917,6 +1022,7 @@
+ 		    Dm_getSampleCountForDuration(time_offset, slf->time_signature, slf->tempo, slf->sample_rate, channels);
+ 
+ 		if (offset_samples > len - sample) {
++			DmMessage_free(&msg);
+ 			// The next message does not fall into this render call (i.e. it happens after the number of
+ 			// samples left to process)
+ 			break;
 diff -ruN --binary a/src/Riff.c b/src/Riff.c
---- a/src/Riff.c	2026-11-05 15:19:14.715174424 -0300
-+++ b/src/Riff.c	2026-11-05 15:19:14.806506701 -0300
+--- a/src/Riff.c	2026-12-18 11:31:42.754280982 -0300
++++ b/src/Riff.c	2026-12-18 11:31:43.185996025 -0300
 @@ -11,16 +11,18 @@
  		return false;
  	}
@@ -557,8 +1098,8 @@ diff -ruN --binary a/src/Riff.c b/src/Riff.c
  
  char const* DmRiff_readString(DmRiff* slf) {
 diff -ruN --binary a/src/_Riff.h b/src/_Riff.h
---- a/src/_Riff.h	2026-11-05 15:19:14.715267949 -0300
-+++ b/src/_Riff.h	2026-11-05 15:19:14.802957704 -0300
+--- a/src/_Riff.h	2026-12-18 11:31:42.755149654 -0300
++++ b/src/_Riff.h	2026-12-18 11:31:43.169351736 -0300
 @@ -35,6 +35,10 @@
  #define DM_FOURCC_CRDH DM_FOURCC('c', 'r', 'd', 'h')
  #define DM_FOURCC_CRDB DM_FOURCC('c', 'r', 'd', 'b')
@@ -589,8 +1130,8 @@ diff -ruN --binary a/src/_Riff.h b/src/_Riff.h
  DMINT bool DmRiff_is(DmRiff const* slf, uint32_t id, uint32_t typ);
  DMINT bool DmRiff_readChunk(DmRiff* slf, DmRiff* out);
 diff -ruN --binary a/src/Segment.c b/src/Segment.c
---- a/src/Segment.c	2026-11-05 15:19:14.715196873 -0300
-+++ b/src/Segment.c	2026-11-05 15:19:14.797392011 -0300
+--- a/src/Segment.c	2026-12-18 11:31:42.754458125 -0300
++++ b/src/Segment.c	2026-12-18 11:31:43.144134980 -0300
 @@ -15,6 +15,7 @@
  	new->reference_count = 1;
  
@@ -607,3 +1148,243 @@ diff -ruN --binary a/src/Segment.c b/src/Segment.c
  	Dm_free(slf->backing_memory);
  	Dm_free(slf);
  }
+diff -ruN --binary a/src/Synth.c b/src/Synth.c
+--- a/src/Synth.c	2026-12-18 11:31:42.754661810 -0300
++++ b/src/Synth.c	2026-12-18 11:31:43.019440637 -0300
+@@ -86,30 +86,22 @@
+ 			tsf_set_output(new_fnt.syn, TSF_STEREO_INTERLEAVED, (int) slf->rate, 0);
+ 			tsf_set_volume(new_fnt.syn, slf->volume);
+ 
+-			if (slf->channels_len > 0) {
+-				// If we add an element to the font array, we need to adjust the cached fonts for each channel,
+-				// since a resize might re-allocate the array and thus break existing references to the old array.
+-				DmSynthFont* old = slf->fonts.data;
+-				rv = DmSynthFontArray_add(&slf->fonts, new_fnt);
+-
+-				if (rv != DmResult_SUCCESS) {
+-					return rv;
+-				}
+-
+-				// This is the offset between the old and new arrays; we need to add it to the old references
+-				// to bring them back into scope.
+-				size_t offset = slf->fonts.data - old;
++			// Cache indices before growing the array. Pointer differences across
++			// allocations are undefined and may not be a multiple of the element size.
++			uintptr_t oldBase = (uintptr_t)slf->fonts.data;
++			rv = DmSynthFontArray_add(&slf->fonts, new_fnt);
++			if (rv != DmResult_SUCCESS) {
++				tsf_close(new_fnt.syn);
++				return rv;
++			}
++			if (oldBase != (uintptr_t)slf->fonts.data) {
+ 				for (size_t r = 0; r < slf->channels_len; ++r) {
+-					if (slf->channels[r].font != NULL) {
+-						slf->channels[r].font += offset;
++					DmSynthChannel* chan = &slf->channels[r];
++					if (chan->font != NULL) {
++						size_t index = ((uintptr_t)chan->font - oldBase) / sizeof(DmSynthFont);
++						chan->font = &slf->fonts.data[index];
+ 					}
+ 				}
+-			} else {
+-				rv = DmSynthFontArray_add(&slf->fonts, new_fnt);
+-			}
+-
+-			if (rv != DmResult_SUCCESS) {
+-				return rv;
+ 			}
+ 		}
+ 	}
+diff -ruN --binary a/src/util/Tsf.c b/src/util/Tsf.c
+--- a/src/util/Tsf.c	2026-12-18 11:31:42.757130740 -0300
++++ b/src/util/Tsf.c	2026-12-18 11:31:43.209308170 -0300
+@@ -3,6 +3,7 @@
+ #include "_Internal.h"
+ 
+ #include <tsf.h>
++#include <stdlib.h>
+ 
+ DmArray_DEFINE(SFModulatorList, struct tsf_hydra_imod);
+ DmArray_IMPLEMENT(SFModulatorList, struct tsf_hydra_imod, NULL);
+@@ -320,51 +321,30 @@
+ }
+ 
+ static DmResult
+-Dm_createHydraSamplesForDls(DmDls* dls, float** pcm, int32_t* pcm_len, struct tsf_hydra_shdr** cfg, int32_t* cfg_len) {
+-	// 1. Count the number of PCM samples actually required after decoding.
+-	size_t sample_count = 0;
+-	for (uint32_t i = 0; i < dls->wave_table_size; ++i) {
+-		DmDlsWave* wav = &dls->wave_table[i];
+-		sample_count += DmDls_decodeSamples(wav, NULL, 0);
+-
+-		// There are 46 0-samples after each "real" sample
+-		sample_count += kSamplePadding;
+-	}
+-
+-	// 2. Decode all required samples
++Dm_createHydraSamplesForDls(DmDls* dls, int32_t* pcm_len, struct tsf_hydra_shdr** cfg, int32_t* cfg_len) {
++	// avp360: the samples were decoded with the bank (DmDls_predecode): only the headers are made here.
+ 	size_t sample_headers_length = dls->wave_table_size + 1; // One for the sentinel
+ 	struct tsf_hydra_shdr* sample_headers = Dm_alloc(sizeof(struct tsf_hydra_shdr) * sample_headers_length);
+ 	if (sample_headers == NULL) {
+ 		return DmResult_MEMORY_EXHAUSTED;
+ 	}
+ 
+-	float* samples = Dm_alloc(sizeof(float) * sample_count);
+-	if (samples == NULL) {
+-		return DmResult_MEMORY_EXHAUSTED;
+-	}
+-
+-	size_t sample_offset = 0;
+ 	for (uint32_t i = 0; i < dls->wave_table_size; ++i) {
+ 		DmDlsWave* wav = &dls->wave_table[i];
+ 
+ 		strncpy(sample_headers[i].sampleName, wav->info.inam, 19);
+ 
+-		sample_headers[i].start = (uint32_t) sample_offset;
+-		sample_headers[i].startLoop = (uint32_t) sample_offset;
+-		sample_headers[i].endLoop = (uint32_t) sample_offset;
++		sample_headers[i].start = wav->pcm16_start;
++		sample_headers[i].startLoop = wav->pcm16_start;
++		sample_headers[i].endLoop = wav->pcm16_start;
+ 		sample_headers[i].sampleRate = wav->samples_per_second;
+ 		sample_headers[i].sampleType = 1; // SFSampleLink::monoSample
+-		sample_offset += DmDls_decodeSamples(wav, samples + sample_offset, sample_count - sample_offset);
+-		sample_headers[i].end = (uint32_t) sample_offset;
+-
+-		// There are 46 0-samples after each "real" sample
+-		sample_offset += kSamplePadding;
++		sample_headers[i].end = wav->pcm16_start + wav->pcm16_length;
+ 	}
+ 
+ 	strncpy(sample_headers[sample_headers_length - 1].sampleName, "EOS", 19);
+ 
+-	*pcm = samples;
+-	*pcm_len = sample_count;
++	*pcm_len = (int32_t) dls->pcm16_length;
+ 	*cfg = sample_headers;
+ 	*cfg_len = (int) sample_headers_length;
+ 	return DmResult_SUCCESS;
+@@ -410,7 +390,7 @@
+ 
+ 	// 7. Calculate the number of sample headers required and allocate them
+ 	res->shdrNum = dls->wave_table_size + 1; // One for the sentinel
+-	res->shdrs = Dm_alloc(sizeof(struct tsf_hydra_shdr) * res->shdrNum);
++	res->shdrs = NULL; // avp360: Dm_createHydraSamplesForDls makes them (these leaked)
+ 
+ 	bool ok =
+ 	    res->phdrs && res->pbags && res->pgens && res->pmods && res->insts && res->ibags && res->shdrNum;
+@@ -418,7 +398,7 @@
+ }
+ 
+ // We export this function for the tools.
+-static DmResult Dm_createHydra(DmDls* dls, struct tsf_hydra* hydra, float** pcm, int32_t* pcm_len) {
++static DmResult Dm_createHydra(DmDls* dls, struct tsf_hydra* hydra, int32_t* pcm_len) {
+ 	DmResult rv = Dm_createHydraSkeleton(dls, hydra);
+ 	if (rv != DmResult_SUCCESS) {
+ 		return rv;
+@@ -427,7 +407,7 @@
+ 	// Decode all PCM and create the sample headers.
+ 	struct tsf_hydra_shdr* default_shdrs = NULL;
+ 	int32_t default_shdrs_len = 0;
+-	rv = Dm_createHydraSamplesForDls(dls, pcm, pcm_len, &default_shdrs, &default_shdrs_len);
++	rv = Dm_createHydraSamplesForDls(dls, pcm_len, &default_shdrs, &default_shdrs_len);
+ 	if (rv != DmResult_SUCCESS) {
+ 		return rv;
+ 	}
+@@ -633,35 +613,35 @@
+ }
+ 
+ DmResult DmSynth_createTsfForDls(DmDls* dls, tsf** out) {
+-	if (dls == NULL) {
++	if (dls == NULL || dls->pcm16 == NULL) {
+ 		return DmResult_INVALID_ARGUMENT;
+ 	}
+ 
+ 	// Initialize the hydra by allocation all required memory
+ 	struct tsf_hydra hydra;
+-	float* pcm = NULL;
++	memset(&hydra, 0, sizeof hydra);
++	*out = NULL;
+ 	int32_t pcm_len = 0;
+ 
+-	DmResult rv = Dm_createHydra(dls, &hydra, &pcm, &pcm_len);
++	// avp360: every failure path used to leak the hydra, again at each band change.
++	DmResult rv = Dm_createHydra(dls, &hydra, &pcm_len);
+ 	if (rv != DmResult_SUCCESS) {
++		Dm_freeHydra(&hydra);
+ 		return rv;
+ 	}
+ 
+-	// Finally, create the tsf
+-	tsf* res = *out = Dm_alloc(sizeof(tsf));
+-	if (res == NULL) {
+-		return DmResult_MEMORY_EXHAUSTED;
+-	}
+-
+-	if (!tsf_load_presets(res, &hydra, pcm_len)) {
++	// tsf_close uses plain free, not the custom Dm allocator with a size header.
++	tsf* res = calloc(1, sizeof(tsf));
++	if (res == NULL || !tsf_load_presets(res, &hydra, pcm_len)) {
+ 		Dm_report(DmLogLevel_ERROR, "DmSynth: Failed to load tsf presets");
++		free(res);
++		Dm_freeHydra(&hydra);
+ 		return DmResult_MEMORY_EXHAUSTED;
+ 	}
+ 
+-	res->fontSamples = pcm;
++	res->fontSamples = dls->pcm16; // owned by the DLS, which the playing segments keep alive
+ 
+-	// Lastly, free up all the hydra stuff
+ 	Dm_freeHydra(&hydra);
+-
++	*out = res;
+ 	return DmResult_SUCCESS;
+ }
+diff -ruN --binary a/vendor/TinySoundFont/tsf.h b/vendor/TinySoundFont/tsf.h
+--- a/vendor/TinySoundFont/tsf.h	2026-12-18 11:31:42.763841879 -0300
++++ b/vendor/TinySoundFont/tsf.h	2026-12-18 11:31:42.890570322 -0300
+@@ -35,7 +35,7 @@
+ // data (or if the file did not exist in tsf_load_filename).
+ typedef struct tsf {
+ 	struct tsf_preset* presets;
+-	float* fontSamples;
++	short* fontSamples; // avp360: 16-bit, not owned (DmDls.pcm16)
+ 	struct tsf_voice* voices;
+ 	struct tsf_channels* channels;
+ 
+@@ -1175,7 +1175,7 @@
+ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, int numSamples, float factor)
+ {
+ 	struct tsf_region* region = v->region;
+-	float* input = f->fontSamples;
++	const short* input = f->fontSamples;
+ 	float* outL = outputBuffer;
+ 	float* outR = (f->outputmode == TSF_STEREO_UNWEAVED ? outL + numSamples : TSF_NULL);
+ 
+@@ -1199,6 +1199,8 @@
+ 	TSF_BOOL dynamicGain = (region->modLfoToVolume != 0);
+ 	float noteGain = 0, tmpModLfoToVolume;
+ 
++	factor *= 1.0f / 32767.0f; // avp360: 16-bit samples
++
+ 	if (dynamicLowpass) tmpInitialFilterFc = (float)region->initialFilterFc, tmpModLfoToFilterFc = (float)region->modLfoToFilterFc, tmpModEnvToFilterFc = (float)region->modEnvToFilterFc;
+ 	else tmpInitialFilterFc = 0, tmpModLfoToFilterFc = 0, tmpModEnvToFilterFc = 0;
+ 
+@@ -1393,7 +1395,7 @@
+ 		if (res) TSF_MEMSET(res, 0, sizeof(tsf));
+ 		if (!res || !tsf_load_presets(res, &hydra, smplCount)) goto out_of_memory;
+ 		res->outSampleRate = 44100.0f;
+-		res->fontSamples = floatBuffer;
++		res->fontSamples = TSF_NULL; TSF_FREE(floatBuffer); // avp360: .sf2 files are not used
+ 		floatBuffer = TSF_NULL; // don't free below
+ 	}
+ 	if (0)
+@@ -1438,7 +1440,6 @@
+ 		struct tsf_preset *preset = f->presets, *presetEnd = preset + f->presetNum;
+ 		for (; preset != presetEnd; preset++) TSF_FREE(preset->regions);
+ 		TSF_FREE(f->presets);
+-		TSF_FREE(f->fontSamples);
+ 		TSF_FREE(f->refCount);
+ 	}
+ 	TSF_FREE(f->channels);

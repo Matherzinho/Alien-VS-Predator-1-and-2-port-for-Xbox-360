@@ -1,7 +1,98 @@
 diff -ruN --binary a/lithfontmgr/lithbitmapfont.cpp b/lithfontmgr/lithbitmapfont.cpp
---- a/lithfontmgr/lithbitmapfont.cpp	2026-11-05 15:19:13.487924609 -0300
-+++ b/lithfontmgr/lithbitmapfont.cpp	2026-11-05 15:19:14.371394990 -0300
-@@ -811,7 +811,8 @@
+--- a/lithfontmgr/lithbitmapfont.cpp	2026-12-18 11:31:41.723582144 -0300
++++ b/lithfontmgr/lithbitmapfont.cpp	2026-12-18 11:31:42.515173169 -0300
+@@ -102,6 +102,11 @@
+ 				}
+ 
+ 				CalcAvgWidth();
++#if defined(AVP_XBOX360)
++				fprintf(stderr, "avp2: fonte '%s' %ux%u offs[1]=%u offs[2]=%u w[0]=%u w[1]=%u avg=%u chroma=%d\n", lfCS->szFontBitmap,
++					(unsigned)m_nSurfWidth, (unsigned)m_nSurfHeight, (unsigned)m_lfOD.pOffsets[1], (unsigned)m_lfOD.pOffsets[2],
++					(unsigned)m_lfOD.pWidths[0], (unsigned)m_lfOD.pWidths[1], (unsigned)m_nAvgWidth, (int)m_bChromaKey);
++#endif
+ 
+ 				return LTTRUE;
+ 			}
+@@ -242,6 +247,16 @@
+ 			szString[index] = '\0';
+ 	}
+ 
++#if defined(AVP_XBOX360)
++	{
++		static int s_n;
++		if (s_n < 30)
++		{
++			s_n++;
++			fprintf(stderr, "avp2: SetDrawData '%.40s' at %d,%d dest=%p\n", szString, nX, nY, (void *)pDest);
++		}
++	}
++#endif
+ 	m_lfDD = lfDD;
+ 	m_dwFlags = lfDD->dwFlags;
+ 	m_byJustify = lfDD->byJustify;
+@@ -296,6 +311,13 @@
+ 
+ //*********************************************************************************
+ 
++#if defined(AVP_XBOX360)
++static inline uint32 AvpBswap32(uint32 v)
++{
++	return (v >> 24) | ((v >> 8) & 0xFF00u) | ((v << 8) & 0xFF0000u) | (v << 24);
++}
++#endif
++
+ // Byte-identical: bFound is set before fopen and returned by the failed-open path
+ // too (shipped zeroes its slot before the call), so the body sits in if (pFile).
+ LTBOOL LithBitmapFont::LoadOffsets()
+@@ -311,21 +333,37 @@
+ 		// Check the version of the file
+ 		LTFLOAT fVersion;
+ 		fread(&fVersion, sizeof(LTFLOAT), 1, pFile);
++#if defined(AVP_XBOX360)
++		// avp360: FontData.fnt e do PC (little-endian); os campos sao trocados logo depois da leitura.
++		{ uint32 v; memcpy(&v, &fVersion, 4); v = AvpBswap32(v); memcpy(&fVersion, &v, 4); }
++#endif
+ 
+ 		if (fVersion != LTF_OFFSETS_VERSION)
+ 		{
+ 			fclose(pFile);
++#if !defined(AVP_XBOX360)
+ 			remove(LTF_OFFSETS_FILENAME);
++#endif
+ 			return LTFALSE;
+ 		}
+ 
+ 		// Read the number of fonts in the file
+ 		uint32 nNumFonts;
+ 		fread(&nNumFonts, sizeof(uint32), 1, pFile);
++#if defined(AVP_XBOX360)
++		nNumFonts = AvpBswap32(nNumFonts);
++#endif
+ 
+ 		LITHFONTOFFSETDATA *pData = new LITHFONTOFFSETDATA[nNumFonts];
+ 
+ 		fread(pData, sizeof(LITHFONTOFFSETDATA), nNumFonts, pFile);
++#if defined(AVP_XBOX360)
++		for (uint32 fi = 0; fi < nNumFonts; fi++)
++		{
++			for (int k = 0; k <= LTF_NUM_TOTAL_CHARS; k++) pData[fi].pOffsets[k] = AvpBswap32(pData[fi].pOffsets[k]);
++			for (int k = 0; k < LTF_NUM_TOTAL_CHARS; k++) pData[fi].pWidths[k] = AvpBswap32(pData[fi].pWidths[k]);
++		}
++#endif
+ 
+ 		// Find the font in the list
+ 		for (int i = 0; i < (int)nNumFonts; i++)
+@@ -508,6 +546,9 @@
+ {
+ 	if (!m_pClient)
+ 		return LTFALSE;
++#if defined(AVP_XBOX360)
++	return LTFALSE;	// avp360: nunca reescreve/apaga o FontData.fnt do PC
++#endif
+ 
+ 	LTBOOL bFound = LTFALSE;
+ 	LTFLOAT fVersion = LTF_OFFSETS_VERSION;
+@@ -811,7 +852,8 @@
  
  	// Figure out which line we're currently drawing
  	LTFLOAT fTime = 0.0f;
@@ -12,8 +103,8 @@ diff -ruN --binary a/lithfontmgr/lithbitmapfont.cpp b/lithfontmgr/lithbitmapfont
  		if (m_dwFlags & LTF_TIMED_LETTERS)
  			fTime += m_lfFD->pTimes[i];
 diff -ruN --binary a/lithfontmgr/lithfontmgr.cpp b/lithfontmgr/lithfontmgr.cpp
---- a/lithfontmgr/lithfontmgr.cpp	2026-11-05 15:19:13.488192708 -0300
-+++ b/lithfontmgr/lithfontmgr.cpp	2026-11-05 15:19:14.369070262 -0300
+--- a/lithfontmgr/lithfontmgr.cpp	2026-12-18 11:31:41.723922808 -0300
++++ b/lithfontmgr/lithfontmgr.cpp	2026-12-18 11:31:42.507447668 -0300
 @@ -85,7 +85,8 @@
  
  	// Clear the font and cursor lists (loops, not memset: the second memset
@@ -25,8 +116,8 @@ diff -ruN --binary a/lithfontmgr/lithfontmgr.cpp b/lithfontmgr/lithfontmgr.cpp
  
  	for (i = 0; i < LTF_MGR_MAX_CURSORS; i++)
 diff -ruN --binary a/lithfontmgr/lithsystemfont.cpp b/lithfontmgr/lithsystemfont.cpp
---- a/lithfontmgr/lithsystemfont.cpp	2026-11-05 15:19:13.488267382 -0300
-+++ b/lithfontmgr/lithsystemfont.cpp	2026-11-05 15:19:14.374604040 -0300
+--- a/lithfontmgr/lithsystemfont.cpp	2026-12-18 11:31:41.724045960 -0300
++++ b/lithfontmgr/lithsystemfont.cpp	2026-12-18 11:31:42.511701470 -0300
 @@ -429,7 +429,8 @@
  
  	// Figure out which line we're currently drawing
@@ -47,3 +138,87 @@ diff -ruN --binary a/lithfontmgr/lithsystemfont.cpp b/lithfontmgr/lithsystemfont
  	{
  		if (nWidth < m_lfFD->pWidths[i])
  			nWidth = m_lfFD->pWidths[i];
+diff -ruN --binary a/ltguimgr/ltguitextitemctrl.cpp b/ltguimgr/ltguitextitemctrl.cpp
+--- a/ltguimgr/ltguitextitemctrl.cpp	2026-12-18 11:31:41.725807433 -0300
++++ b/ltguimgr/ltguitextitemctrl.cpp	2026-12-18 11:31:41.778219157 -0300
+@@ -189,6 +189,19 @@
+ 	if (m_stringArray.GetSize() == 0)
+ 		return;
+ 
++#if defined(AVP_XBOX360)
++	// avp360: as fontes de menu do AvP2 (normal/selecionada/desabilitada) mostram o estado pela fonte, nao pela cor; o
++	// caminho de cor do NOLF desenhava tudo com a fonte normal e o item selecionado nao aparecia.
++	if (m_pFont->IsMenuFriendly())
++	{
++		if (m_bFixedWidth)
++			m_pFont->DrawMenuFormat(m_stringArray[m_nSelIndex], hDestSurf, m_pos.x, m_pos.y, m_dwWidth, GetState());
++		else
++			m_pFont->DrawMenu(m_stringArray[m_nSelIndex], hDestSurf, m_pos.x, m_pos.y, LTF_JUSTIFY_LEFT, GetState());
++		return;
++	}
++#endif
++
+ 	HLTCOLOR color = GetCurrentColor();
+ 
+ 	if (m_bFixedWidth)
+diff -ruN --binary a/MFCStub/mfcs_string.cpp b/MFCStub/mfcs_string.cpp
+--- a/MFCStub/mfcs_string.cpp	2026-12-18 11:31:41.719460561 -0300
++++ b/MFCStub/mfcs_string.cpp	2026-12-18 11:31:42.690752041 -0300
+@@ -43,6 +43,31 @@
+ // Note : This function is basically a non-MFC version of what's in MFC
+ void CString::FormatV(LPCTSTR pFormat, va_list args)
+ {
++#if defined(AVP_XBOX360)
++	if (!pFormat) return;
++	char local[256];
++	va_list copy;
++	va_copy(copy, args);
++	const int n = vsnprintf(local, sizeof local, pFormat, copy);
++	va_end(copy);
++	if (n < 0) { Empty(); return; }
++	char *text = local;
++	if ((size_t)n >= sizeof local) {
++		text = (char*)malloc((size_t)n + 1);
++		if (!text) { Empty(); return; }
++		va_copy(copy, args);
++		const int written = vsnprintf(text, (size_t)n + 1, pFormat, copy);
++		va_end(copy);
++		if (written != n) { free(text); Empty(); return; }
++	}
++	// Format before growing the destination so self-references stay valid.
++	char *dest = GetBuffer(n);
++	if (dest) {
++		memcpy(dest, text, (size_t)n + 1);
++		ReleaseBuffer(n);
++	} else Empty();
++	if (text != local) free(text);
++#else
+ 	// Don't step on the momeraths
+ 	if (!pFormat)
+ 		return;
+@@ -223,6 +248,7 @@
+ 	ReleaseBuffer();
+ 
+ 	va_end(argListSave);
++#endif
+ }
+ 
+ void CString::Format(LPCTSTR pFormat, ...)
+@@ -393,7 +419,7 @@
+ 			memcpy(GetBuffer(), pOldBuffer, oldLength);
+ 		// Delete the old buffer
+ 		pOldBuffer -= sizeof(CStringData);
+-		delete pOldBuffer;
++		delete [] pOldBuffer;
+ 	}
+ 
+ 	// Make sure the string is terminated
+@@ -437,7 +463,7 @@
+ 	if (pOldBuffer)
+ 	{
+ 		pOldBuffer -= sizeof(CStringData);
+-		delete pOldBuffer;
++		delete [] pOldBuffer;
+ 	}
+ 
+ 	return TRUE;

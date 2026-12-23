@@ -1,3 +1,5 @@
+> Atualizacao AVP2 23/12/2026: consulte [validacao v20](../AVP2-VALIDACAO-V20.md) e [migracao](AVP2-MIGRACAO.md). O texto abaixo preserva o historico anterior.
+
 ﻿# avp360 — estado real
 
 ## Arquitetura (desde 04/11/2026)

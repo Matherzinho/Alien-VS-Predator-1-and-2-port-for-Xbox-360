@@ -14,6 +14,9 @@ enum { XAUDIO_RATE = 48000, XAUDIO_FRAME = 256 };
 typedef void (*XAudioMixFn)(float *left, float *right, void *user);
 
 /* Abre o audio e comeca o thread alimentador; 0 se nao der. */
+/* Move a thread atual para uma das 6 threads de hardware / dorme. */
+void xthread_move(unsigned hardware_thread);
+void xthread_sleep(unsigned ms);
 int xaudio_start(XAudioMixFn mix, void *user);
 
 #ifdef __cplusplus

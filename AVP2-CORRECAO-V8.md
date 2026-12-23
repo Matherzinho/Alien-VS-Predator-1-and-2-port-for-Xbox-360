@@ -1,0 +1,7 @@
+# AVP2 Xbox 360 v8 | 16/12/2026
+
+O default.log recebido contém 2629 erros 0xC0000017 de commit do heap. As primeiras falhas aparecem no carregamento de M1Theme. O dump contém a escrita em endereço nulo em 0x8262aa78. A sequência de 32 bytes em 0x8262aa60 não coincide com os ELF v4 a v7 e o log não contém o marcador de inicialização da v7. A versão executada permanece indeterminada. Os dois logs alien são de Alien Trilogy.
+
+O executável gera game:\avp2-v8.txt se a pasta permitir escrita e registra memory-v8 no default.log. A configuração permanece em High. No início da fase, a música recebe no máximo 24 MiB, descontando 64 MiB dos bytes livres informados pelo sistema. É um cálculo pontual, sem reserva física. Se a consulta falhar, vale o teto de 24 MiB. Abaixo da margem, a fase tenta seguir sem trilha. O carregador interrompe novas leituras após falha de alocação e descarta resultados parciais. O gerenciador de memória permite uma segunda tentativa de liberar cache e sons parados mesmo quando a primeira não recupera nada.
+
+O pacote AVP2-Xbox360-16-12-v8.rar contém somente AVP2/default.xex. MD5 do XEX 739341AB624B308AC8C9A5AF26DF09F3. Símbolos em build-work/avp2-20261216-v8.elf. Testes locais em build-work/test_budget_v8.c, test_relief_v8.c e test_quality_v6.py. O Xenia não reproduz a contabilidade de memória do hardware e o scanner relata 95 instruções ignoradas. Ainda requer teste no dev kit.

@@ -60,9 +60,9 @@ add_library(avp2_dmusic STATIC ${dmusic_src} ${DMUSIC}/vendor/TinySoundFont/tsf.
 target_include_directories(avp2_dmusic PRIVATE ${DMUSIC}/include ${DMUSIC}/src ${DMUSIC}/vendor/TinySoundFont)
 target_compile_definitions(avp2_dmusic PRIVATE DM_STATIC=1 DM_BUILD=1)
 target_compile_options(avp2_dmusic PRIVATE -O2 -std=gnu11 -w)
-target_compile_options(lithtech PRIVATE -O2 -fsigned-char -fno-strict-aliasing -fwrapv -w
+target_compile_options(lithtech PRIVATE -O2 -fno-math-errno -fsigned-char -fno-strict-aliasing -fwrapv -w
 	-include ${CMAKE_CURRENT_SOURCE_DIR}/include/avp2_xbox_prefix.h
-	$<$<COMPILE_LANGUAGE:CXX>:-fpermissive -fms-extensions -std=gnu++11 -Wno-narrowing>)
+	$<$<COMPILE_LANGUAGE:CXX>:-fpermissive -fcheck-new -fms-extensions -std=gnu++11 -Wno-narrowing>)
 
 # d3d.ren: o renderizador do AvP2 (AVP2 Reconstructed, src/d3dren), escrito para Direct3D 7. Compila como estava; o
 # Direct3D 7 que ele chama e xbox/d3d7_xenos.cpp sobre o xsdk_gpu (include/ddraw.h, include/d3d.h). Como no PC e uma
@@ -75,9 +75,9 @@ target_include_directories(avp2_d3dren BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR
 	${AVP2_ENGINE}/include
 	${LT2}/sdk/inc ${LT2}/lithshared/incs ${LT2}/lithshared/stdlith ${LTSHIM}/a/b ${LTSHIM}/a/b/c ${LTSHIM}/a/b/c/d/e)
 target_compile_definitions(avp2_d3dren PRIVATE AVP_XBOX360=1 NDEBUG WIN32 _WIN32 _M_PPC=1)
-target_compile_options(avp2_d3dren PRIVATE -O2 -fsigned-char -fno-strict-aliasing -fwrapv -w
+target_compile_options(avp2_d3dren PRIVATE -O2 -fno-math-errno -fsigned-char -fno-strict-aliasing -fwrapv -w
 	-include ${CMAKE_CURRENT_SOURCE_DIR}/include/avp2_xbox_prefix.h
-	$<$<COMPILE_LANGUAGE:CXX>:-fpermissive -fms-extensions -std=gnu++11 -Wno-narrowing>)
+	$<$<COMPILE_LANGUAGE:CXX>:-fpermissive -fcheck-new -fms-extensions -std=gnu++11 -Wno-narrowing>)
 target_include_directories(avp2_d3dren PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/d3d7)
 
 # Codigo do jogo (no PC: cshell.dll e object.lto dentro do AVP2DLL.REZ). Aqui entra estatico no avp2.xex.
@@ -97,11 +97,23 @@ foreach(part client object)
 	# As mesmas definicoes dos .dsp originais (Release/Final do AvP2).
 	target_compile_definitions(avp2_${part} PRIVATE AVP_XBOX360=1 NDEBUG WIN32 _WIN32 _WINDOWS _M_PPC=1
 		_AVP2BUILD LT15_COMPAT NO_PRAGMA_LIBS _FINAL)
-	target_compile_options(avp2_${part} PRIVATE -O2 -fsigned-char -fno-strict-aliasing -fwrapv -w
+	target_compile_options(avp2_${part} PRIVATE -O2 -fno-math-errno -fsigned-char -fno-strict-aliasing -fwrapv -w
 		-include ${CMAKE_CURRENT_SOURCE_DIR}/include/avp2_xbox_prefix.h
-		$<$<COMPILE_LANGUAGE:CXX>:-fpermissive -fms-extensions -std=gnu++11 -Wno-narrowing>)
+		$<$<COMPILE_LANGUAGE:CXX>:-fpermissive -fcheck-new -fms-extensions -std=gnu++11 -Wno-narrowing>)
 endforeach()
 target_compile_definitions(avp2_client PRIVATE _CLIENTBUILD)
+# Diagnostico de laco infinito: AVP2_TRACE=ON instrumenta o shell do cliente (anel das ultimas funcoes, ver client_xbox.cpp).
+option(AVP2_TRACE "instrumenta o shell do cliente para achar lacos infinitos" OFF)
+option(AVP2_TRACE_ENGINE "so o motor (lithtech) instrumentado" OFF)
+if(AVP2_TRACE_ENGINE AND NOT AVP2_TRACE)
+	target_compile_options(lithtech PRIVATE -finstrument-functions)
+endif()
+if(AVP2_TRACE)
+	target_compile_definitions(lithtech PRIVATE AVP2_TRACE)
+	target_compile_options(avp2_client PRIVATE -finstrument-functions)
+	target_compile_options(lithtech PRIVATE -finstrument-functions)
+	target_compile_options(avp2_d3dren PRIVATE -finstrument-functions)
+endif()
 target_compile_definitions(avp2_object PRIVATE _OBJECTBUILD)
 
 # lithshared: o release do AvP2 so traz cabecalhos e .lib de x86. O fonte vem do NOLF (mesma geracao do LithTech).
@@ -140,10 +152,14 @@ file(GLOB mfcstub_src "${NOLF_LS}/MFCStub/*.cpp")
 set_source_files_properties(${mfcstub_src} PROPERTIES COMPILE_DEFINITIONS "uint32=DWORD;Suint32=SDWORD;LTBOOL=BOOL")
 get_target_property(game_inc avp2_client INCLUDE_DIRECTORIES)
 target_include_directories(avp2_lithshared BEFORE PRIVATE ${CMAKE_BINARY_DIR}/gen ${game_inc})
+target_include_directories(avp2_lithshared PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/xbox)
 target_compile_definitions(avp2_lithshared PRIVATE _NOMFC AVP_XBOX360=1 NDEBUG WIN32 _WIN32 _WINDOWS _M_PPC=1 _AVP2BUILD LT15_COMPAT NO_PRAGMA_LIBS _FINAL)
-target_compile_options(avp2_lithshared PRIVATE -O2 -fsigned-char -fno-strict-aliasing -fwrapv -w
+target_compile_options(avp2_lithshared PRIVATE -O2 -fno-math-errno -fsigned-char -fno-strict-aliasing -fwrapv -w
 	-include ${CMAKE_CURRENT_SOURCE_DIR}/include/avp2_xbox_prefix.h
-	$<$<COMPILE_LANGUAGE:CXX>:-fpermissive -fms-extensions -std=gnu++11 -Wno-narrowing>)
+	$<$<COMPILE_LANGUAGE:CXX>:-fpermissive -fcheck-new -fms-extensions -std=gnu++11 -Wno-narrowing>)
+if(AVP2_TRACE)
+	target_compile_options(avp2_lithshared PRIVATE -finstrument-functions)
+endif()
 
 # No PC cshell.dll e object.lto sao DLLs: cada uma tem sua copia do codigo Shared/ e do lithshared, e o motor so as
 # ve pelas exportacoes. Aqui cada uma vira um objeto relocavel (ld -r) onde so as exportacoes ficam globais, com o
@@ -178,11 +194,19 @@ avp2_module(d3dren avp2_d3dren RenderDLLSetup GetSupportedModes FreeModeList)
 # fora dos modulos, sem o prefixo, e o d3d.ren o acha pelos simbolos xdev_* globais.
 # bink_ff.c (the movies' decoding on FFmpeg) is plain C too, with FFmpeg's headers.
 add_executable(avp2 ${cshell_obj} ${object_obj} ${d3dren_obj} ${CMAKE_CURRENT_SOURCE_DIR}/d3d7/xdev.c
-	${CMAKE_CURRENT_SOURCE_DIR}/xbox/xpad.c ${CMAKE_CURRENT_SOURCE_DIR}/xbox/xaudio.c
+	${CMAKE_CURRENT_SOURCE_DIR}/xbox/xpad.c ${CMAKE_CURRENT_SOURCE_DIR}/xbox/xfcache.c
+	${CMAKE_CURRENT_SOURCE_DIR}/xbox/xmem.c ${CMAKE_CURRENT_SOURCE_DIR}/xbox/xmsg.c ${CMAKE_CURRENT_SOURCE_DIR}/xbox/xaudio.c
 	${CMAKE_CURRENT_SOURCE_DIR}/xbox/bink_ff.c)
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/d3d7/xdev.c PROPERTIES COMPILE_OPTIONS "-O2")
-set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/xbox/bink_ff.c PROPERTIES COMPILE_OPTIONS "-O2;-I${FFMPEG}/include")
-xsdk_add_shaders(avp2 d3d7/tl.vert d3d7/tl.frag)
-target_link_libraries(avp2 PRIVATE -Wl,--start-group lithtech avp2_lithshared avp2_dmusic
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/xbox/bink_ff.c PROPERTIES COMPILE_OPTIONS "-O3;-I${FFMPEG}/include")
+xsdk_add_shaders(avp2 d3d7/tl.vert d3d7/tl.frag d3d7/tl1.frag d3d7/tl1k.frag d3d7/tl2.frag
+	d3d7/tl2k.frag)
+# xmem.c: sem memoria, solta os caches e tenta de novo.
+option(AVP2_HEAPPROF "perfil do heap por quem alocou (so para teste)" OFF)
+if(AVP2_HEAPPROF)
+	target_compile_definitions(avp2 PRIVATE AVP2_HEAPPROF=1)
+	target_link_options(avp2 PRIVATE -Wl,--wrap=free)
+endif()
+target_link_libraries(avp2 PRIVATE -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=memalign -Wl,--start-group lithtech avp2_lithshared avp2_dmusic
 	${FFMPEG}/lib/libavformat.a ${FFMPEG}/lib/libavcodec.a ${FFMPEG}/lib/libavutil.a -Wl,--end-group m)
 xsdk_add_xex(avp2 NAME "Aliens vs Predator 2")

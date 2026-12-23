@@ -1,6 +1,6 @@
-diff -ruN --binary a/include/d3dren/drawpolymgr.h b/include/d3dren/drawpolymgr.h
---- a/include/d3dren/drawpolymgr.h	2026-11-05 15:19:12.261764249 -0300
-+++ b/include/d3dren/drawpolymgr.h	2026-11-05 15:19:13.000289572 -0300
+diff -ruN --binary '--exclude=.git' a/include/d3dren/drawpolymgr.h b/include/d3dren/drawpolymgr.h
+--- a/include/d3dren/drawpolymgr.h	2026-11-05 12:25:15.906323359 -0300
++++ b/include/d3dren/drawpolymgr.h	2026-11-05 09:24:59.789526400 -0300
 @@ -207,9 +207,11 @@
  
  typedef char DPM_CheckMaterial[(sizeof(Material) == 0x1cc) ? 1 : -1];
@@ -13,9 +13,9 @@ diff -ruN --binary a/include/d3dren/drawpolymgr.h b/include/d3dren/drawpolymgr.h
  
  // GLOBAL: D3DREN 0x1006ec40
  extern DrawPolyMgr g_DrawPolyMgr;
-diff -ruN --binary a/include/d3dren/fixedpoint.h b/include/d3dren/fixedpoint.h
---- a/include/d3dren/fixedpoint.h	2026-11-05 15:19:12.262016007 -0300
-+++ b/include/d3dren/fixedpoint.h	2026-11-05 15:19:13.002515596 -0300
+diff -ruN --binary '--exclude=.git' a/include/d3dren/fixedpoint.h b/include/d3dren/fixedpoint.h
+--- a/include/d3dren/fixedpoint.h	2026-11-05 12:25:15.906323359 -0300
++++ b/include/d3dren/fixedpoint.h	2026-11-05 09:24:29.810444400 -0300
 @@ -8,6 +8,10 @@
  // Jupiter's drawlinesystem.cpp.
  inline int RoundFloatToInt(float f)
@@ -35,9 +35,9 @@ diff -ruN --binary a/include/d3dren/fixedpoint.h b/include/d3dren/fixedpoint.h
  }
  
  #endif
-diff -ruN --binary a/include/d3dren/tlvertex.h b/include/d3dren/tlvertex.h
---- a/include/d3dren/tlvertex.h	2026-11-05 15:19:12.263154079 -0300
-+++ b/include/d3dren/tlvertex.h	2026-11-05 15:19:12.998149656 -0300
+diff -ruN --binary '--exclude=.git' a/include/d3dren/tlvertex.h b/include/d3dren/tlvertex.h
+--- a/include/d3dren/tlvertex.h	2026-11-05 12:25:15.906323359 -0300
++++ b/include/d3dren/tlvertex.h	2026-11-05 09:20:26.462452800 -0300
 @@ -9,10 +9,19 @@
  // bytes in the order +0x12 (r), +0x11 (g), +0x10 (b), +0x13 (a), which is a TLRGB's r, g, b, a).
  struct TLRGB
@@ -58,9 +58,195 @@ diff -ruN --binary a/include/d3dren/tlvertex.h b/include/d3dren/tlvertex.h
  };
  // NAME: RGBColor: Jupiter render_a/src/sys/d3d/3d_ops.h `struct RGBColor { union { TLRGB rgb; uint32 color; }; }`.
  struct RGBColor
-diff -ruN --binary a/src/client/clientmgr.cpp b/src/client/clientmgr.cpp
---- a/src/client/clientmgr.cpp	2026-11-05 15:19:12.271592872 -0300
-+++ b/src/client/clientmgr.cpp	2026-11-05 15:19:12.398270517 -0300
+diff -ruN --binary '--exclude=.git' a/include/packet.h b/include/packet.h
+--- a/include/packet.h	2026-11-05 12:25:15.906323359 -0300
++++ b/include/packet.h	2026-12-11 08:58:51.581429300 -0300
+@@ -137,7 +137,11 @@
+ 			while(m_DataLen + sizeof(T) >= m_Data.GetSize())
+ 				m_Data.Append(0);
+ 
+-			*((T*)&m_Data[m_Pos]) = val;
++#if defined(AVP_XBOX360)
++			memcpy(&m_Data[m_Pos], &val, sizeof(T));	// avp360: posicao desalinhada (excecao 0x80000002 no Xenon)
++#else
++			*((T*)&m_Data[m_Pos]) = val;
++#endif
+ 			m_Pos += sizeof(T);
+ 			m_DataLen += sizeof(T);
+ 		}
+@@ -158,7 +162,11 @@
+ 
+ 		if(m_Pos + sizeof(T) < m_Data.GetSize() && m_Pos + sizeof(T) <= m_DataLen)
+ 		{
+-			val = *((T*)&m_Data[m_Pos]);
++#if defined(AVP_XBOX360)
++			memcpy(&val, &m_Data[m_Pos], sizeof(T));
++#else
++			val = *((T*)&m_Data[m_Pos]);
++#endif
+ 			m_Pos += sizeof(T);
+ 		}
+ 		else
+diff -ruN --binary '--exclude=.git' a/include/soundmgr.h b/include/soundmgr.h
+--- a/include/soundmgr.h	2026-11-05 12:25:15.906323359 -0300
++++ b/include/soundmgr.h	2026-12-14 10:33:05.405896000 -0300
+@@ -164,6 +164,10 @@
+ 	LTBOOL		CommitChanges() const
+ 	{ return m_bCommitChanges; }
+ 
++#if defined(AVP_XBOX360)
++	void	ForgetSampleBuffer(CSoundBuffer &soundBuffer);
++	uint32	ReleaseIdleBuffers(uint32 nBytes);
++#endif
+ 	ObjectBank<CSoundBuffer> &GetSoundBufferBank()
+ 	{ return m_SoundBufferBank; }
+ 
+diff -ruN --binary '--exclude=.git' a/src/client/clientde_impl.cpp b/src/client/clientde_impl.cpp
+--- a/src/client/clientde_impl.cpp	2026-11-05 12:25:15.910148838 -0300
++++ b/src/client/clientde_impl.cpp	2026-12-23 15:13:42.671350900 -0300
+@@ -6,6 +6,7 @@
+ // The member interfaces reach the manager through a stored CClientMgr*; the ci_ functions
+ // use g_pClientMgr.
+ #include <string.h>
++#include <stdio.h>
+ #include <stddef.h>
+ #include "console.h"		// (windows.h first: StdLith #defines DWORD)
+ #undef CopyFile
+@@ -515,6 +516,7 @@
+ 	if(!(pState->m_pObj->m_InternalFlags & IFLAG_APPLYPHYSICS))
+ 	{
+ 		pState->m_Offset.Init();
++		pMoveInfo->m_Offset.Init();
+ 		return LT_OK;
+ 	}
+ 
+@@ -1539,6 +1541,13 @@
+ 
+ 	CHECK_PARAMS2(hObj && hObj->m_ObjectType == OT_MODEL);
+ 
++#if defined(AVP_XBOX360)
++	// Installing or removing a controller changes the pose even if the
++	// animation's frame locator has not advanced.
++	if(((ModelInstance*)hObj)->m_NodeControlFn != fn ||
++	   ((ModelInstance*)hObj)->m_pNodeControlUserData != pUserData)
++		((ModelInstance*)hObj)->m_Unknown2CC = 1;
++#endif
+ 	((ModelInstance*)hObj)->m_NodeControlFn = fn;
+ 	((ModelInstance*)hObj)->m_pNodeControlUserData = pUserData;
+ 	return LT_OK;
+@@ -2815,6 +2824,9 @@
+ 	_vsnprintf(str, 499, pMsg, marker);
+ 	va_end(marker);
+ 
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: ShutdownWithMessage: %s\n", str);
++#endif
+ 	dsi_OnClientShutdown(str);
+ }
+ 
+@@ -2845,6 +2857,12 @@
+ 	if(pClearRect)
+ 	{
+ 		rect = *pClearRect;
++#if defined(AVP_XBOX360)
++		rect.left = rect.left * (int)g_Render.m_Width / AVP360_UI_W;
++		rect.right = rect.right * (int)g_Render.m_Width / AVP360_UI_W;
++		rect.top = rect.top * (int)g_Render.m_Height / AVP360_UI_H;
++		rect.bottom = rect.bottom * (int)g_Render.m_Height / AVP360_UI_H;
++#endif
+ 		rect.left = LTCLAMP(rect.left, 0, (int)g_Render.m_Width);
+ 		rect.right = LTCLAMP(rect.right, 0, (int)g_Render.m_Width);
+ 		rect.top = LTCLAMP(rect.top, 0, (int)g_Render.m_Height);
+@@ -3385,6 +3403,18 @@
+ }
+ 
+ // FUNCTION: LITHTECH 0x00409db0
++#if defined(AVP_XBOX360)
++extern "C" float avp360_stream_amplitude(void *);
++extern "C" float avp360_sound_amplitude(void *handle)
++{
++    CSoundInstance *instance=GetClientILTSoundMgrImpl()->FindSoundInstance((HLTSOUND)handle,LTTRUE);
++    if (!instance || !instance->GetSoundBuffer() ||
++        !(instance->GetSoundBuffer()->GetSoundBufferFlags() & SOUNDBUFFERFLAG_STREAM))
++        return -1.0f;
++    return avp360_stream_amplitude(instance->GetStream());
++}
++#endif
++
+ LTRESULT ci_GetSoundData(HLTSOUND hSound, int16 *&pSixteenBitData, int8 *&pEightBitData,
+ 	uint32 *dwSamplesPerSecond, uint32 *dwChannels)
+ {
+@@ -4132,8 +4162,13 @@
+ 	if(pCamera->m_bFullScreen)
+ 	{
+ 		left = top = 0;
++#if defined(AVP_XBOX360)
++		right = AVP360_UI_W;	// sx e sy vem em coordenadas da tela 2D do jogo
++		bottom = AVP360_UI_H;
++#else
+ 		right = g_Render.m_Width;
+ 		bottom = g_Render.m_Height;
++#endif
+ 	}
+ 	else
+ 	{
+@@ -4147,7 +4182,12 @@
+ 		RETURN_ERROR(1, Get3DCameraPt, LT_OUTSIDE);
+ 
+ 	// Figure out the scaling value to scale the FOV to 90 degrees.
++#if defined(AVP_XBOX360)
++	// avp360: o mesmo campo horizontal do cm_Render. Sem isto os alvos e as mascaras de mira saiam do lugar em 16:9.
++	float xAngle = avp360_WideFov(pCamera->m_xFov, (float)(right - left), (float)(bottom - top)) * 0.5f;
++#else
+ 	float xAngle = pCamera->m_xFov * 0.5f;
++#endif
+ 	float yAngle = pCamera->m_yFov * 0.5f;
+ 
+ 	// Find what x coordinate each angle intercepts the y=1 plane at.
+diff -ruN --binary '--exclude=.git' a/src/client/client_filemgr.cpp b/src/client/client_filemgr.cpp
+--- a/src/client/client_filemgr.cpp	2026-11-05 12:25:15.910148838 -0300
++++ b/src/client/client_filemgr.cpp	2026-11-26 11:53:53.373705300 -0300
+@@ -4,6 +4,7 @@
+ // callbacks, and the hash/format helpers are local to this file.
+ #include <windows.h>
+ #include <string.h>
++#include <stdio.h>
+ #include "bdefs.h"
+ #include "de_memory.h"
+ #include "de_file.h"
+@@ -381,7 +382,10 @@
+ 
+ 	nTreesLoaded = 0;
+ 	for (i=0; i < nTrees; i++) {
+-		df_OpenTree(pTreeNames[i], hTree);
++		int avpOpenRes = df_OpenTree(pTreeNames[i], hTree);
++#if defined(AVP_XBOX360)
++		fprintf(stderr, "avp2: arvore '%s' -> %d (%s)\n", pTreeNames[i], avpOpenRes, hTree ? "ok" : "nao");
++#endif
+ 		if (hTree) {
+ 			pTree = (ClientFileTree*)dalloc(sizeof(ClientFileTree));
+ 			pTree->m_hFileTree = hTree;
+@@ -627,11 +631,17 @@
+ 		if (pStream) {
+ 			status = df_Save(pStream, pDest);
+ 			pStream->Release();
++#if defined(AVP_XBOX360)
++			fprintf(stderr, "avp2: CopyFile %s -> %s: save=%d\n", pSrc, pDest, status);
++#endif
+ 
+ 			return status ? LT_OK : LT_ERROR;
+ 		}
+ 	}
+ 
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: CopyFile %s: nao achado nas arvores\n", pSrc);
++#endif
+ 	return LT_NOTFOUND;
+ }
+ 
+diff -ruN --binary '--exclude=.git' a/src/client/clientmgr.cpp b/src/client/clientmgr.cpp
+--- a/src/client/clientmgr.cpp	2026-11-05 12:25:15.910148838 -0300
++++ b/src/client/clientmgr.cpp	2026-12-14 10:07:06.853826700 -0300
 @@ -32,8 +32,11 @@
  #include "servermgr.h"
  #include "model.h"
@@ -129,7 +315,97 @@ diff -ruN --binary a/src/client/clientmgr.cpp b/src/client/clientmgr.cpp
  	pMode->m_Width = g_ScreenWidth;
  	pMode->m_Height = g_ScreenHeight;
  	pMode->m_BitDepth = g_CV_BitDepth;
-@@ -377,6 +399,9 @@
+@@ -294,6 +316,9 @@
+ 		RETURN_ERROR(1, CClientMgr::Init, LT_CANTLOADGAMERESOURCES);
+ 	}
+ 
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: Init: shell\n");
++#endif
+ 	// Setup the ClientShellDE.
+ 	dResult = dsi_InitClientShellDE(this);
+ 	if(dResult != LT_OK)
+@@ -302,15 +327,30 @@
+ 		return dResult;
+ 	}
+ 
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: Init: console cmds\n");
++#endif
+ 	c_InitConsoleCommands();
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: Init: c_InitConsoleCommands ok\n");
++#endif
+ 	con_InitBare();
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: Init: con_InitBare ok\n");
++#endif
+ 
+ 	// Add the version console variable..
+ 	dsi_GetVersionInfo(m_VersionInfo);
+ 	m_VersionInfo.GetString(versionStr, sizeof(versionStr));
+ 	sprintf(cmd, "version %s", versionStr);
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: Init: cmd '%s'\n", cmd);
++#endif
+ 	cc_HandleCommand(&g_ClientConsoleState, cmd);
+ 
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: Init: input\n");
++#endif
+ 	// Initialize input.
+ 	if(dsi_IsInputEnabled())
+ 	{
+@@ -321,10 +361,16 @@
+ 		}
+ 	}
+ 
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: Init: autoconfig\n");
++#endif
+ 	g_pCommandClientMgr = this;
+ 	cm_RunAutoConfig(this, pConfigFile, CC_NOCOMMANDS);
+ 	cm_RunCommandLine(this, CC_NOCOMMANDS, pArgs);
+ 
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: Init: errlog\n");
++#endif
+ 	// Open up the error log.
+ 	InitErrorLog();
+ 
+@@ -344,12 +390,21 @@
+ 
+ 	m_pCollisionInfo = LTNULL;
+ 
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: Init: cursor\n");
++#endif
+ 	m_pCursorMgr = CreateCursorMgr(this);
+ 
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: Init: OnEngineInitialized\n");
++#endif
+ 	// Tell the client shell that we are ready to rock!
+ 	_GetRModeFromConsoleVariables(&defaultMode);
+ 	dResult = m_pClientShell->OnEngineInitialized(&defaultMode, &m_NetMgr.m_guidApp);
+ 
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: Init: videomgr\n");
++#endif
+ 	// VideoMgr MUST be initialized AFTER the ClientShell, so that the SoundMgr is
+ 	// properly initialized.
+ 	m_pVideoMgr = CreateVideoMgr(this, "BINK");
+@@ -360,6 +415,9 @@
+ 		m_pVideoMgr->OnRenderInit();
+ 	}
+ 
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: Init: debuggraph\n");
++#endif
+ 	// Initialize the debug graph manager
+ 	rGraphMgr.left	 = 0;
+ 	rGraphMgr.top	 = 0;
+@@ -377,6 +435,9 @@
  // FUNCTION: LITHTECH 0x00410050
  void CClientMgr::StartPeerAuth()
  {
@@ -139,7 +415,7 @@ diff -ruN --binary a/src/client/clientmgr.cpp b/src/client/clientmgr.cpp
  	g_pAuthContext = (AuthContext*)m_pClientShell->GetAuthContext();
  	if(g_pAuthContext.get())
  	{
-@@ -393,6 +418,7 @@
+@@ -393,6 +454,7 @@
  		cPacket->WriteRaw((void*)outMsg->data(), (uint16)outMsg->length());
  		m_NetMgr.SendPacket(cPacket, m_pCurShell->m_HostID, MESSAGE_GUARANTEED);
  	}
@@ -147,7 +423,7 @@ diff -ruN --binary a/src/client/clientmgr.cpp b/src/client/clientmgr.cpp
  }
  
  
-@@ -400,6 +426,10 @@
+@@ -400,6 +462,10 @@
  // FUNCTION: LITHTECH 0x004101c0
  void CClientMgr::OnPeerAuthPacket(CPacket *pPacket)
  {
@@ -158,7 +434,7 @@ diff -ruN --binary a/src/client/clientmgr.cpp b/src/client/clientmgr.cpp
  	char buf[512];
  	uint32 len;
  
-@@ -425,6 +455,7 @@
+@@ -425,6 +491,7 @@
  	{
  		g_pAuthContext = LTNULL;
  	}
@@ -166,9 +442,34 @@ diff -ruN --binary a/src/client/clientmgr.cpp b/src/client/clientmgr.cpp
  }
  
  
-diff -ruN --binary a/src/client/consolecommands.cpp b/src/client/consolecommands.cpp
---- a/src/client/consolecommands.cpp	2026-11-05 15:19:12.269015718 -0300
-+++ b/src/client/consolecommands.cpp	2026-11-05 15:19:12.363202149 -0300
+@@ -1735,8 +1802,23 @@
+ 		pDesc->m_Rect.top = pCamera->m_Top;
+ 		pDesc->m_Rect.right = pCamera->m_Right;
+ 		pDesc->m_Rect.bottom = pCamera->m_Bottom;
++#if defined(AVP_XBOX360)
++		// avp360: o jogo da o retangulo na tela 2D dele (853x480).
++		pDesc->m_Rect.left = pDesc->m_Rect.left * (int)width / AVP360_UI_W;
++		pDesc->m_Rect.right = pDesc->m_Rect.right * (int)width / AVP360_UI_W;
++		pDesc->m_Rect.top = pDesc->m_Rect.top * (int)height / AVP360_UI_H;
++		pDesc->m_Rect.bottom = pDesc->m_Rect.bottom * (int)height / AVP360_UI_H;
++#endif
++	}
++
++#if defined(AVP_XBOX360)
++	{
++		// avp360: widescreen "Hor+". O jogo da os FOVs para 4:3 (75x60); com o retangulo 16:9 o campo horizontal
++		// cresce para manter o vertical e a imagem nao fica esticada.
++		float rw = (float)(pDesc->m_Rect.right - pDesc->m_Rect.left), rh = (float)(pDesc->m_Rect.bottom - pDesc->m_Rect.top);
++		pDesc->m_xFov = avp360_WideFov(pDesc->m_xFov, rw, rh);
+ 	}
+-
++#endif
+ 	pDesc->m_FarZ = g_CV_FarZ;
+ 
+ 	pDesc->m_Unknown38 = pClientMgr->m_vUnknown760;
+diff -ruN --binary '--exclude=.git' a/src/client/consolecommands.cpp b/src/client/consolecommands.cpp
+--- a/src/client/consolecommands.cpp	2026-11-05 12:25:15.910148838 -0300
++++ b/src/client/consolecommands.cpp	2026-11-04 15:44:12.777123700 -0300
 @@ -701,7 +701,7 @@
  	while ( !feof( fInput ) )
  	{
@@ -178,9 +479,154 @@ diff -ruN --binary a/src/client/consolecommands.cpp b/src/client/consolecommands
  		{
  			int iLength = strlen( aBuffer );
  			// Remove trailing newlines
-diff -ruN --binary a/src/d3dren/shared/pixelformat.cpp b/src/d3dren/shared/pixelformat.cpp
---- a/src/d3dren/shared/pixelformat.cpp	2026-11-05 15:19:12.274008227 -0300
-+++ b/src/d3dren/shared/pixelformat.cpp	2026-11-05 15:19:12.836295654 -0300
+diff -ruN --binary '--exclude=.git' a/src/client/setupobject.cpp b/src/client/setupobject.cpp
+--- a/src/client/setupobject.cpp	2026-11-05 12:25:15.914148837 -0300
++++ b/src/client/setupobject.cpp	2026-11-26 15:38:10.450565200 -0300
+@@ -24,7 +24,24 @@
+ 
+ // The client's leech on server models (clientmgr.cpp).
+ // GLOBAL: LITHTECH 0x004d03f8
++#if defined(AVP_XBOX360)
++// avp360: ao destruir o modelo, o FileIdentifier deixa de apontar para ele (senao o proximo uso pegava um modelo ja
++// apagado: lixo em NumAnims e laco infinito no FindAnim).
++static LTRESULT ClientModelLeechFn(Nexus *pNexus, Leech *pLeech, int msg, void *)
++{
++	if (msg == NEXUS_NEXUSDESTROY && pLeech->m_pUserData)
++	{
++		FileIdentifier *pIdent = (FileIdentifier *)pLeech->m_pUserData;
++		Model *pModel = (Model *)((char *)pNexus - offsetof(Model, m_Nexus));
++		if (pIdent->m_pData == (void *)pModel)
++			pIdent->m_pData = LTNULL;
++	}
++	return LT_OK;
++}
++LeechDef g_ClientModelLeechDef = { ClientModelLeechFn, LTNULL };
++#else
+ extern LeechDef g_ClientModelLeechDef;
++#endif
+ #define TYPECODE_SPRITE		2
+ 
+ 
+@@ -219,6 +236,9 @@
+ 	}
+ 
+ 	dResult = pModel->InitAllocations(*pRequest->m_pFile, &g_DefAlloc);
++#if defined(AVP_XBOX360)
++	fprintf(stderr, "avp2: LoadChildModel '%s' alloc=%d\n", fullName, (int)dResult);
++#endif
+ 	if (dResult == LT_OK)
+ 		dResult = pModel->Load(pRequest);
+ 
+@@ -278,6 +298,13 @@
+ 	}
+ 
+ 	dResult = pModel->InitAllocations(*request.m_pFile, &g_DefAlloc);
++#if defined(AVP_XBOX360)
++	{
++		static int s_n;
++		if (s_n++ < 120 || dResult != LT_OK)
++			fprintf(stderr, "avp2: LoadModelData '%s' alloc=%d\n", pFilename, (int)dResult);
++	}
++#endif
+ 	if (dResult == LT_OK)
+ 	{
+ 		childInfo.m_pClientMgr = pClientMgr;
+diff -ruN --binary '--exclude=.git' a/src/client/sys/win/winclientde_impl.cpp b/src/client/sys/win/winclientde_impl.cpp
+--- a/src/client/sys/win/winclientde_impl.cpp	2026-11-05 12:25:15.914148837 -0300
++++ b/src/client/sys/win/winclientde_impl.cpp	2026-12-14 10:33:05.327089800 -0300
+@@ -22,6 +22,15 @@
+ #include "render.h"
+ #include "dsys_interface.h"
+ #include "bindmgr.h"
++#if defined(AVP_XBOX360)
++extern "C" int xdev_fill_screen(int x0, int y0, int x1, int y1, unsigned int rgb);	// d3d7/xdev.c
++extern "C" void xdev_ui(int on);
++// avp360: o que vai para a tela 2D esta em coordenadas de 853x480 (ver xdev.h); so entre estas chaves ela e ampliada.
++struct Avp360UiScope { Avp360UiScope() { xdev_ui(1); } ~Avp360UiScope() { xdev_ui(0); } };
++#define UI_SCOPE Avp360UiScope uiScope;
++#else
++#define UI_SCOPE
++#endif
+ 
+ #define OPTIMIZE_NO_TRANSPARENCY	0xFFFFFFFF
+ 
+@@ -597,7 +606,7 @@
+ 				blitRequest.m_BlitOptions = (fn == cis_TransparentDraw) ? BLIT_TRANSPARENT : 0;
+ 				blitRequest.m_Alpha = pSrc->m_Alpha;
+ 
+-				g_Render.BlitToScreen(&blitRequest);
++				{ UI_SCOPE g_Render.BlitToScreen(&blitRequest); }
+ 
+ 				pDest->m_Flags |= SURFFLAG_OPTIMIZEDIRTY;
+ 				return LT_OK;
+@@ -621,6 +630,20 @@
+ 	}
+ 
+ 	bOk = LTFALSE;
++#if defined(AVP_XBOX360)
++	{
++		static int s_n;
++		if (s_n < 25)
++		{
++			s_n++;
++			avp360_trace("avp2: blit sw %s src %dx%d dest %dx%d srcRect(%d,%d,%d,%d) dest(%d,%d) screenType=%d pb=%d trans=%08x\n",
++				fn == cis_TransparentDraw ? "transp" : fn == cis_OpaqueDraw ? "opaque" : "other", pSrc->m_Width,
++				pSrc->m_Height, pDest->m_Width, pDest->m_Height, srcRect.left, srcRect.top, srcRect.right,
++				srcRect.bottom, destRect.left, destRect.top, (int)g_ScreenFormat.m_eType, (int)g_nScreenPixelBytes,
++				*(unsigned *)&g_TransparentColor);
++		}
++	}
++#endif
+ 	if(pSrcData = (uint8*)cis_LockSurface(pSrc, srcPitch))
+ 	{
+ 		if(pSrc == pDest)
+@@ -1074,7 +1097,7 @@
+ 					blitRequest.m_BlitOptions = (tType == 0) ? BLIT_TRANSPARENT : 0;
+ 					blitRequest.m_Alpha = pSrc->m_Alpha;
+ 
+-					g_Render.BlitToScreen(&blitRequest);
++					{ UI_SCOPE g_Render.BlitToScreen(&blitRequest); }
+ 
+ 					pDest->m_Flags |= SURFFLAG_OPTIMIZEDIRTY;
+ 					return LT_OK;
+@@ -1331,6 +1354,7 @@
+ 			blitRequest.m_nWarpPts = 4;
+ 
+ 			// Do the blit unless there's something wrong...
++			UI_SCOPE
+ 			if(g_Render.WarpToScreen(&blitRequest))
+ 			{
+ 				pDest->m_Flags |= SURFFLAG_OPTIMIZEDIRTY;
+@@ -1406,6 +1430,14 @@
+ 		theRect.bottom = pDest->m_Height;
+ 	}
+ 
++#if defined(AVP_XBOX360)
++	// avp360: na tela, o lock devolve uma copia que nao volta para a imagem (destaques de listas e molduras sumiam):
++	// a cor vai direto para o renderizador.
++	UI_SCOPE
++	if(pDest == &g_ScreenSurface &&
++		xdev_fill_screen(theRect.left, theRect.top, theRect.right, theRect.bottom, hColor & 0xFFFFFF))
++		return LT_OK;
++#endif
+ 	request.m_pDest = (uint8*)cis_LockSurface(pDest, request.m_DestPitch, LTTRUE);
+ 	if(request.m_pDest)
+ 	{
+@@ -1709,6 +1741,11 @@
+ 
+ 	g_ScreenSurface.m_Width = pStruct->m_Width;
+ 	g_ScreenSurface.m_Height = pStruct->m_Height;
++#if defined(AVP_XBOX360)
++	// avp360: a tela 2D do jogo (HUD, menus, textos, mira). O 3D continua em 1280x720.
++	g_ScreenSurface.m_Width = AVP360_UI_W;
++	g_ScreenSurface.m_Height = AVP360_UI_H;
++#endif
+ 	pStruct->GetScreenFormat(&g_ScreenFormat);
+ 	g_nScreenPixelBytes = g_ScreenFormat.GetBytesPerPixel();
+ 
+diff -ruN --binary '--exclude=.git' a/src/d3dren/shared/pixelformat.cpp b/src/d3dren/shared/pixelformat.cpp
+--- a/src/d3dren/shared/pixelformat.cpp	2026-11-05 12:25:15.916136919 -0300
++++ b/src/d3dren/shared/pixelformat.cpp	2026-11-05 10:01:14.364263400 -0300
 @@ -7,6 +7,9 @@
  // colour tables, and the pixelformat object (engine twin src/shared/pixelformat.cpp).  Several original objects: size
  // objects (packed COMDATs, no padding), so FLAGS /O1 /Ob2 for all of them.
@@ -235,9 +681,9 @@ diff -ruN --binary a/src/d3dren/shared/pixelformat.cpp b/src/d3dren/shared/pixel
  					DECODE_ALPHA_2ROWS();
  				}
  			}
-diff -ruN --binary a/src/d3dren/sys/d3d/common_draw.cpp b/src/d3dren/sys/d3d/common_draw.cpp
---- a/src/d3dren/sys/d3d/common_draw.cpp	2026-11-05 15:19:12.274282529 -0300
-+++ b/src/d3dren/sys/d3d/common_draw.cpp	2026-11-05 15:19:12.799295840 -0300
+diff -ruN --binary '--exclude=.git' a/src/d3dren/sys/d3d/common_draw.cpp b/src/d3dren/sys/d3d/common_draw.cpp
+--- a/src/d3dren/sys/d3d/common_draw.cpp	2026-11-05 12:25:15.916540357 -0300
++++ b/src/d3dren/sys/d3d/common_draw.cpp	2026-11-05 09:24:29.952632000 -0300
 @@ -585,12 +585,14 @@
  	short control;
  
@@ -253,9 +699,369 @@ diff -ruN --binary a/src/d3dren/sys/d3d/common_draw.cpp b/src/d3dren/sys/d3d/com
  
  	d3d_ReadConsoleVariables();
  
-diff -ruN --binary a/src/d3dren/sys/d3d/setupmodel.cpp b/src/d3dren/sys/d3d/setupmodel.cpp
---- a/src/d3dren/sys/d3d/setupmodel.cpp	2026-11-05 15:19:12.278150361 -0300
-+++ b/src/d3dren/sys/d3d/setupmodel.cpp	2026-11-05 15:19:12.825612591 -0300
+diff -ruN --binary '--exclude=.git' a/src/d3dren/sys/d3d/common_init.cpp b/src/d3dren/sys/d3d/common_init.cpp
+--- a/src/d3dren/sys/d3d/common_init.cpp	2026-11-05 12:25:15.916540357 -0300
++++ b/src/d3dren/sys/d3d/common_init.cpp	2026-12-11 09:02:53.787393200 -0300
+@@ -90,7 +90,13 @@
+ 		return g_pDD;
+ 
+ 	if (strcmp(pName, "BACKBUFFER") == 0)
++#if defined(AVP_XBOX360)
++		// avp360: sem superficie fora da tela (o caso do Xenos) o Bink desenha no back buffer; com NULL os videos eram
++		// pulados no primeiro quadro.
++		return g_pOffscreen ? g_pOffscreen : g_pBackBuffer;
++#else
+ 		return g_pOffscreen;
++#endif
+ 
+ 	return 0;
+ }
+diff -ruN --binary '--exclude=.git' a/src/d3dren/sys/d3d/d3d_draw.cpp b/src/d3dren/sys/d3d/d3d_draw.cpp
+--- a/src/d3dren/sys/d3d/d3d_draw.cpp	2026-11-05 12:25:15.916540357 -0300
++++ b/src/d3dren/sys/d3d/d3d_draw.cpp	2026-12-22 08:32:12.156317700 -0300
+@@ -128,7 +128,7 @@
+ 		return;
+ 	}
+ 	fDist = (fDist - DAT_100584a0) * DAT_10057990;
+-	((uint8 *)pSpecular)[3] = (uint8)(0xff - (uint8)RoundFloatToInt(fDist));
++	*pSpecular = (*pSpecular & 0x00ffffffu) | ((uint32)(uint8)((uint8)(0xff - (uint8)RoundFloatToInt(fDist))) << 24);
+ }
+ 
+ // FUNCTION: D3DREN 0x10013560
+@@ -138,16 +138,16 @@
+ 
+ 	if (pPos->z < DAT_10057e20)
+ 	{
+-		((uint8 *)pSpecular)[3] = 0xff;
++		*pSpecular = (*pSpecular & 0x00ffffffu) | ((uint32)(uint8)(0xff) << 24);
+ 		return;
+ 	}
+ 	if (pPos->z > DAT_10057d40)
+ 	{
+-		((uint8 *)pSpecular)[3] = 0;
++		*pSpecular = (*pSpecular & 0x00ffffffu) | ((uint32)(uint8)(0) << 24);
+ 		return;
+ 	}
+ 	fFog = (pPos->z - DAT_10057e20) * DAT_10058620;
+-	((uint8 *)pSpecular)[3] = (uint8)(0xff - (uint8)RoundFloatToInt(fFog));
++	*pSpecular = (*pSpecular & 0x00ffffffu) | ((uint32)(uint8)((uint8)(0xff - (uint8)RoundFloatToInt(fFog))) << 24);
+ }
+ 
+ // GLOBAL: D3DREN 0x100584f8
+@@ -245,7 +245,7 @@
+ 	else if (fFog < 0.0f)
+ 		fFog = 0.0f;
+ 
+-	((uint8 *)pSpecular)[3] = (uint8)(0xff - (uint8)RoundFloatToInt(fFog));
++	*pSpecular = (*pSpecular & 0x00ffffffu) | ((uint32)(uint8)((uint8)(0xff - (uint8)RoundFloatToInt(fFog))) << 24);
+ }
+ 
+ // FUNCTION: D3DREN 0x10013990
+diff -ruN --binary '--exclude=.git' a/src/d3dren/sys/d3d/d3d_drawsky.cpp b/src/d3dren/sys/d3d/d3d_drawsky.cpp
+--- a/src/d3dren/sys/d3d/d3d_drawsky.cpp	2026-11-05 12:25:15.916540357 -0300
++++ b/src/d3dren/sys/d3d/d3d_drawsky.cpp	2026-12-22 08:34:12.900581100 -0300
+@@ -23,6 +23,7 @@
+ #include "d3dren/pool.h"
+ #include "d3dren/drawsky.h"
+ #include <math.h>
++#include <stdio.h>
+ #include "d3dren/tlvertex.h"
+ #include "de_objects.h"
+ #include "de_world.h"
+@@ -237,6 +238,7 @@
+ 	for (int i = 0; i < g_pSceneDesc->m_nSkyObjects; i++)
+ 	{
+ 		pSkyObject = g_pSceneDesc->m_SkyObjects[i];
++
+ 		if (pSkyObject->m_Flags & FLAG_VISIBLE)
+ 		{
+ 			if (pSkyObject->m_ObjectType == OT_WORLDMODEL)
+@@ -327,9 +329,9 @@
+ 					if (fDistSqr < fRadiusSqr)
+ 					{
+ 						float fAtten = 1.0f - (float)sqrt(fDistSqr) * fInvRadius;
+-						int r = (int)(fAtten * fLightR) + pColor[0];
+-						int g = (int)(fAtten * fLightG) + pColor[-1];
+-						int b = (int)(fAtten * fLightB) + pColor[-2];
++						int r = (int)(fAtten * fLightR) + ((TLVertex *)(pColor - 0x12))->rgb.r;
++						int g = (int)(fAtten * fLightG) + ((TLVertex *)(pColor - 0x12))->rgb.g;
++						int b = (int)(fAtten * fLightB) + ((TLVertex *)(pColor - 0x12))->rgb.b;
+ 						if (DAT_100578ec)
+ 						{
+ 							r *= 2;
+@@ -348,9 +350,9 @@
+ 							b = 255;
+ 						else if (b < 0)
+ 							b = 0;
+-						pColor[-1] = (uint8)g;
+-						pColor[0] = (uint8)r;
+-						pColor[-2] = (uint8)b;
++						((TLVertex *)(pColor - 0x12))->rgb.g = (uint8)g;
++						((TLVertex *)(pColor - 0x12))->rgb.r = (uint8)r;
++						((TLVertex *)(pColor - 0x12))->rgb.b = (uint8)b;
+ 					}
+ 					pColor += 0x20;
+ 				} while (--nPoly != 0);
+diff -ruN --binary '--exclude=.git' a/src/d3dren/sys/d3d/d3d_init.cpp b/src/d3dren/sys/d3d/d3d_init.cpp
+--- a/src/d3dren/sys/d3d/d3d_init.cpp	2026-11-05 12:25:15.916540357 -0300
++++ b/src/d3dren/sys/d3d/d3d_init.cpp	2026-12-15 14:40:36.544472100 -0300
+@@ -808,6 +808,12 @@
+ 		DAT_1005c86c = dwTotalTex;
+ 		DAT_1005c9a0 = 1;
+ 		memcpy(&DAT_1005c878, &desc, 0x3b * 4);
++#if defined(AVP_XBOX360)
++		// Reconstructed globals do not overlap the GetCaps struct as they did in the original DLL.
++		// Leaving these aliases at zero silently capped every texture at 256x256.
++		DAT_1005c8fc = desc.dwMaxTextureWidth;
++		DAT_1005c900 = desc.dwMaxTextureHeight;
++#endif
+ 		memcpy(&DAT_1005c964, &desc.dpcTriCaps, 0xe * 4);
+ 	}
+ 
+diff -ruN --binary '--exclude=.git' a/src/d3dren/sys/d3d/d3d_optimizedsurface.cpp b/src/d3dren/sys/d3d/d3d_optimizedsurface.cpp
+--- a/src/d3dren/sys/d3d/d3d_optimizedsurface.cpp	2026-11-05 12:25:15.916540357 -0300
++++ b/src/d3dren/sys/d3d/d3d_optimizedsurface.cpp	2026-12-14 10:13:52.645962600 -0300
+@@ -180,6 +180,36 @@
+ 	}
+ }
+ 
++#if defined(AVP_XBOX360)
++// avp360: a interface e desenhada ampliada e com filtro. O texel transparente guarda a cor da chave (magenta, preto...),
++// que sujaria a borda do que esta do lado: ele recebe a cor de um vizinho visivel, com o alfa ainda em zero.
++template <class T>
++static void avp360_BleedEdges(uint8 *pData, long pitch, int width, int height, T alphaMask)
++{
++	for (int y = 0; y < height; y++)
++	{
++		T *pRow = (T *)(pData + y * pitch);
++		const T *pUp = y > 0 ? (const T *)(pData + (y - 1) * pitch) : NULL;
++		const T *pDown = y + 1 < height ? (const T *)(pData + (y + 1) * pitch) : NULL;
++		for (int x = 0; x < width; x++)
++		{
++			if (pRow[x] & alphaMask)
++				continue;
++			T c = 0;
++			if (x > 0 && (pRow[x - 1] & alphaMask)) c = pRow[x - 1];
++			else if (x + 1 < width && (pRow[x + 1] & alphaMask)) c = pRow[x + 1];
++			else if (pUp && (pUp[x] & alphaMask)) c = pUp[x];
++			else if (pDown && (pDown[x] & alphaMask)) c = pDown[x];
++			else if (pUp && x > 0 && (pUp[x - 1] & alphaMask)) c = pUp[x - 1];
++			else if (pUp && x + 1 < width && (pUp[x + 1] & alphaMask)) c = pUp[x + 1];
++			else if (pDown && x > 0 && (pDown[x - 1] & alphaMask)) c = pDown[x - 1];
++			else if (pDown && x + 1 < width && (pDown[x + 1] & alphaMask)) c = pDown[x + 1];
++			pRow[x] = (T)(c & ~alphaMask);
++		}
++	}
++}
++#endif
++
+ // NAME: d3d_FillSurfaceTiles: names_proposal.csv (high, Jupiter d3d_FillSurfaceTiles)
+ // FUNCTION: D3DREN 0x1001c133
+ LTBOOL d3d_FillSurfaceTiles(RSurface *pSurface, TextureFormat *pDestFormat, PValue transparentColor)
+@@ -258,6 +288,13 @@
+ 						else
+ 						{
+ 							d3d_DoAlphaFromColorKey(&cRequest, srcFormat.m_Masks[CP_ALPHA], destFormat.m_Masks[CP_ALPHA], tColor);
++#if defined(AVP_XBOX360)
++							const uint32 alphaMask = destFormat.m_Masks[CP_ALPHA];
++							if (alphaMask && destFormat.GetBytesPerPixel() == 4)
++								avp360_BleedEdges<uint32>(cRequest.m_pDest, cRequest.m_DestPitch, cRequest.m_Width, cRequest.m_Height, alphaMask);
++							else if (alphaMask && destFormat.GetBytesPerPixel() == 2)
++								avp360_BleedEdges<uint16>(cRequest.m_pDest, cRequest.m_DestPitch, cRequest.m_Width, cRequest.m_Height, (uint16)alphaMask);
++#endif
+ 						}
+ 					}
+ 
+diff -ruN --binary '--exclude=.git' a/src/d3dren/sys/d3d/d3d_texture.cpp b/src/d3dren/sys/d3d/d3d_texture.cpp
+--- a/src/d3dren/sys/d3d/d3d_texture.cpp	2026-11-05 12:25:15.916540357 -0300
++++ b/src/d3dren/sys/d3d/d3d_texture.cpp	2026-12-15 14:36:32.507500700 -0300
+@@ -24,6 +24,26 @@
+ #include "counter.h"
+ #include "../../build/proj/LT2/lithshared/stdlith/object_bank.h"
+ 
++// avp360: o float da escala de detalhe do .dtx fica em m_Extra[6..9]: desalinhado (o Xenon da excecao 0x80000002 num
++// lfs assim; o Xenia aceita) e little-endian. Montado byte a byte.
++static inline float DtxDetailScale(const uint8 *pExtra)
++{
++	union { uint32 u; float f; } v;
++	v.u = pExtra[6] | (pExtra[7] << 8) | (pExtra[8] << 16) | ((uint32)pExtra[9] << 24);
++	return v.f;
++}
++
++#if defined(AVP_XBOX360)
++static void LogHighTexture(TextureData *data, int mip)
++{
++	static unsigned logged;
++	if (logged++ < 12)
++		fprintf(stderr, "avp2 texture HIGH: source=%ux%u selected=%ux%u mip=%d\n",
++			(unsigned)data->m_Mips[0].m_Width, (unsigned)data->m_Mips[0].m_Height,
++			(unsigned)data->m_Mips[mip].m_Width, (unsigned)data->m_Mips[mip].m_Height, mip);
++}
++#endif
++
+ int FUN_10020ab0(UnkType_RTextureBuild *pBuild, UnkType_RTextureData *pData, uint32 iStartMipmap, uint32 nMipmaps, uint32 iFormat);
+ void FUN_10032a30();	// 0x10032a30 (lightmap unit unk/100329b0)
+ int FUN_10032c40(MainWorld *pWorld, WorldPoly *pPoly, uint8 *pBits, long pitch, uint32 w, uint32 h, char bNot32Bit);	// 0x10032c40 (unit unk/100329b0)
+@@ -869,6 +889,9 @@
+ 	}
+ 	if (iStartMipmap > (int)pTextureData->m_Header.m_nMipmaps - 1)
+ 		iStartMipmap = pTextureData->m_Header.m_nMipmaps - 1;
++#if defined(AVP_XBOX360)
++	iStartMipmap = 0; // Full-resolution source; the hardware size limit below still applies.
++#endif
+ 
+ 	{
+ 		int iFirstUsable = d3d_GetFirstUsableMipmap(pTextureData);
+@@ -876,6 +899,9 @@
+ 			goto done;
+ 		if (iStartMipmap <= iFirstUsable)
+ 			iStartMipmap = iFirstUsable;
++#if defined(AVP_XBOX360)
++		LogHighTexture(pTextureData, iStartMipmap);
++#endif
+ 	}
+ 
+ 	nMipmaps = pTextureData->m_Header.m_Extra[1];
+@@ -907,7 +933,7 @@
+ 	pRTexture->m_iStartMipmap = iStartMipmap;
+ 	pRTexture->m_Unk47 = nMipmaps;
+ 	pRTexture->m_Unk48 = iFormat;
+-	pRTexture->m_DetailTextureScale = *(float *)&pTextureData->m_Header.m_Extra[6] + 1.0f;
++	pRTexture->m_DetailTextureScale = DtxDetailScale(pTextureData->m_Header.m_Extra) + 1.0f;
+ 	{
+ 		float fAngle = (float)(int16)(pTextureData->m_Header.m_Extra[11] * 256 + pTextureData->m_Header.m_Extra[10]) * 0.017453292f;
+ 		pRTexture->m_DetailTextureAngleC = (float)cos(fAngle);
+@@ -1522,12 +1548,18 @@
+ 	}
+ 	if ((int)iStartMipmap > (int)pTextureData->m_Header.m_nMipmaps - 1)
+ 		iStartMipmap = pTextureData->m_Header.m_nMipmaps - 1;
++#if defined(AVP_XBOX360)
++	iStartMipmap = 0;
++#endif
+ 
+ 	iFirstUsable = d3d_GetFirstUsableMipmap(pTextureData);
+ 	if (iFirstUsable == -1)
+ 		return 0;
+ 	if ((int)iStartMipmap <= iFirstUsable)
+ 		iStartMipmap = iFirstUsable;
++#if defined(AVP_XBOX360)
++	LogHighTexture(pTextureData, iStartMipmap);
++#endif
+ 
+ 	nMipmaps = pTextureData->m_Header.m_Extra[1];
+ 	if (nMipmaps == 0)
+@@ -1621,7 +1653,7 @@
+ 	pRTexture->m_iStartMipmap = iStartMipmap;
+ 	pRTexture->m_Unk47 = nMipmaps;
+ 	pRTexture->m_Unk48 = iFormat;
+-	pRTexture->m_DetailTextureScale = *(float *)&pTextureData->m_Header.m_Extra[6] + 1.0f;
++	pRTexture->m_DetailTextureScale = DtxDetailScale(pTextureData->m_Header.m_Extra) + 1.0f;
+ 	{
+ 		float fAngle = (float)(int16)(pTextureData->m_Header.m_Extra[11] * 256 + pTextureData->m_Header.m_Extra[10]) * 0.017453292f;
+ 		pRTexture->m_DetailTextureAngleC = (float)cos(fAngle);
+diff -ruN --binary '--exclude=.git' a/src/d3dren/sys/d3d/drawmodel.cpp b/src/d3dren/sys/d3d/drawmodel.cpp
+--- a/src/d3dren/sys/d3d/drawmodel.cpp	2026-11-05 12:25:15.916540357 -0300
++++ b/src/d3dren/sys/d3d/drawmodel.cpp	2026-12-22 08:40:36.682475900 -0300
+@@ -17,12 +17,14 @@
+ // The three console-variable groups sit where the exe has their static initialisers (between the functions).
+ // (No /Ob2: with it the 20-byte FUN_10024cd7, called only by FUN_10024c8b, is expanded into its caller, the exe calls it.)
+ #include <math.h>
++#include <stdio.h>
+ #include <windows.h>
+ #include <string.h>
+ #include "ltbasedefs.h"
+ #include "ltmatrix.h"
+ #include "de_objects.h"
+ #include "de_world.h"
++#include "client_filemgr.h"
+ #include "world_tree.h"
+ #include "geomroutines.h"
+ #include "de_mainworld.h"
+@@ -202,6 +204,16 @@
+ // FUNCTION: D3DREN 0x10024589
+ void ModelDraw::FUN_10024589(uint32 iSkin)
+ {
++#if defined(AVP_XBOX360)
++	static unsigned closeReports;
++	if((m_pInstance->m_Flags & FLAG_REALLYCLOSE) && !strstr(m_pInstance->GetModelFilename(),"INTERFACE") && !strstr(m_pInstance->GetModelFilename(),"interface") && closeReports++<16){
++		SharedTexture *skin=iSkin<4?m_pInstance->m_pSkins[iSkin]:0;
++		fprintf(stderr,"avp2 material: model=%s slot=%u bind=%u enabled=%u hook=%x texture=%s\n",
++			m_pInstance->GetModelFilename(),(unsigned)iSkin,(unsigned)m_Unk4c4,(unsigned)m_Unk4c8,
++			(unsigned)m_ModelHookData.m_Flags,skin&&skin->m_pFile?skin->m_pFile->m_Filename:"(none)");
++	}
++#endif
++
+ 	if (!m_Unk4c4)
+ 		return;
+ 
+@@ -524,3 +536,4 @@
+ 
+ // Same epsilon as Jupiter 3d_ops.h CLIP_EPSILON.
+ #define CLIP_EPSILON	0.00001f
++
+diff -ruN --binary '--exclude=.git' a/src/d3dren/sys/d3d/drawsky.cpp b/src/d3dren/sys/d3d/drawsky.cpp
+--- a/src/d3dren/sys/d3d/drawsky.cpp	2026-11-05 12:25:15.916540357 -0300
++++ b/src/d3dren/sys/d3d/drawsky.cpp	2026-12-22 08:34:12.910095900 -0300
+@@ -25,6 +25,7 @@
+ #include "d3dren/visibleset.h"
+ #include "d3dren/drawobjects.h"
+ #include "d3dren/drawsky.h"
++#include <stdio.h>
+ #include "d3dren/scenedesc.h"
+ #include "counter.h"
+ #include "sprite.h"
+@@ -199,10 +200,15 @@
+ {
+ 	CountAdder cntAdd((uint32 *)((uint8 *)g_pStruct + 0x6c));
+ 
+-	if (!DAT_10048748 || !DAT_1004874c || g_pSceneDesc->m_nSkyObjects <= 0)
+-		return;
+-	if (!FUN_1002d0d0())
+-		return;
++	static unsigned reports;
++	int bounds = 0;
++	if (DAT_10048748 && DAT_1004874c && g_pSceneDesc->m_nSkyObjects > 0)
++		bounds = FUN_1002d0d0();
++	if (reports++ < 8)
++		fprintf(stderr,"avp2 sky: draw=%d enable=%d objects=%d bounds=%d rect=%f,%f,%f,%f\n",
++			DAT_10048748,DAT_1004874c,g_pSceneDesc->m_nSkyObjects,bounds,
++			g_SkyMinX,g_SkyMinY,g_SkyMaxX,g_SkyMaxY);
++	if (!bounds) return;
+ 	{
+ 		ViewBoxDef viewBox;
+ 		d3d_InitViewBox2(&viewBox, 0.01f, g_pSceneDesc->m_FarZ, g_ViewParams, g_SkyMinX, g_SkyMinY, g_SkyMaxX, g_SkyMaxY);
+diff -ruN --binary '--exclude=.git' a/src/d3dren/sys/d3d/drawworldmodel.cpp b/src/d3dren/sys/d3d/drawworldmodel.cpp
+--- a/src/d3dren/sys/d3d/drawworldmodel.cpp	2026-11-05 12:25:15.916540357 -0300
++++ b/src/d3dren/sys/d3d/drawworldmodel.cpp	2026-12-22 08:26:32.458123600 -0300
+@@ -821,9 +821,9 @@
+ 					if (fDistSqr < fRadiusSqr)
+ 					{
+ 						float fAtten = 1.0f - (float)sqrt(fDistSqr) * fInvRadius;
+-						int r = (int)(fAtten * fLightR) + pColor[0];
+-						int g = (int)(fAtten * fLightG) + pColor[-1];
+-						int b = (int)(fAtten * fLightB) + pColor[-2];
++						int r = (int)(fAtten * fLightR) + ((TLVertex *)(pColor - 0x12))->rgb.r;
++						int g = (int)(fAtten * fLightG) + ((TLVertex *)(pColor - 0x12))->rgb.g;
++						int b = (int)(fAtten * fLightB) + ((TLVertex *)(pColor - 0x12))->rgb.b;
+ 						if (DAT_100578ec)
+ 						{
+ 							r *= 2;
+@@ -842,9 +842,9 @@
+ 							b = 255;
+ 						else if (b < 0)
+ 							b = 0;
+-						pColor[-1] = (uint8)g;
+-						pColor[0] = (uint8)r;
+-						pColor[-2] = (uint8)b;
++						((TLVertex *)(pColor - 0x12))->rgb.g = (uint8)g;
++						((TLVertex *)(pColor - 0x12))->rgb.r = (uint8)r;
++						((TLVertex *)(pColor - 0x12))->rgb.b = (uint8)b;
+ 					}
+ 					pColor += 0x28;
+ 				} while (--nPoly != 0);
+diff -ruN --binary '--exclude=.git' a/src/d3dren/sys/d3d/setupmodel.cpp b/src/d3dren/sys/d3d/setupmodel.cpp
+--- a/src/d3dren/sys/d3d/setupmodel.cpp	2026-11-05 12:25:15.918148837 -0300
++++ b/src/d3dren/sys/d3d/setupmodel.cpp	2026-12-14 11:06:27.024872500 -0300
 @@ -535,7 +535,12 @@
  
  	if (m_pModel->m_bNormalRef)
@@ -269,9 +1075,101 @@ diff -ruN --binary a/src/d3dren/sys/d3d/setupmodel.cpp b/src/d3dren/sys/d3d/setu
  		if (m_pInstance->m_Flags & FLAG_REALLYCLOSE)
  			mInvTransform = g_ViewParams.m_mInvView * mInvTransform;
  		mInvTransform = ~mInvTransform;
-diff -ruN --binary a/src/d3dren/unk/100323f9.cpp b/src/d3dren/unk/100323f9.cpp
---- a/src/d3dren/unk/100323f9.cpp	2026-11-05 15:19:12.279946534 -0300
-+++ b/src/d3dren/unk/100323f9.cpp	2026-11-05 15:19:12.899574025 -0300
+diff -ruN --binary '--exclude=.git' a/src/d3dren/sys/d3d/tagnodes.cpp b/src/d3dren/sys/d3d/tagnodes.cpp
+--- a/src/d3dren/sys/d3d/tagnodes.cpp	2026-11-05 12:25:15.918148837 -0300
++++ b/src/d3dren/sys/d3d/tagnodes.cpp	2026-12-14 11:06:27.249030300 -0300
+@@ -509,7 +509,7 @@
+ 
+ 									for (j = 0; j < pPoly->m_nLMAnimRefs; j++)
+ 									{
+-										uint32 iAnim = (uint16)pPoly->m_pLMAnimRefs[j];
++										uint32 iAnim = *(uint16 *)&pPoly->m_pLMAnimRefs[j];	// avp360: the first uint16 of the pair; the cast of the dword took the poly index on big endian
+ 										if (iAnim < pWorld->m_LightAnims.GetSize())
+ 										{
+ 											LightAnim *pAnim = &pWorld->m_LightAnims[iAnim];
+diff -ruN --binary '--exclude=.git' a/src/d3dren/unk/10001000.cpp b/src/d3dren/unk/10001000.cpp
+--- a/src/d3dren/unk/10001000.cpp	2026-11-05 12:25:15.918148837 -0300
++++ b/src/d3dren/unk/10001000.cpp	2026-12-11 08:23:07.560733600 -0300
+@@ -1130,7 +1130,7 @@
+ }
+ 
+ // One loop of FUN_10004660: the exe has four copies of it (bounds on/off x LOD blend on/off); BOUNDS and BLEND are constants.
+-#define MODELVERT_LOOP(BOUNDS, BLEND) 	for (; nVerts != 0; nVerts--, pVert++, pDest++) 	{ 		pDest->m_Vec.x = 0.0f; 		pDest->m_Vec.y = 0.0f; 		pDest->m_Vec.z = 0.0f; 		pDest->rhw = 0.0f; 		SkinVertexInto(pVert, pTransforms, &pDest->m_Vec.x); 		if (BLEND) 		{ 			ModelVert *pVertB = &pLOD2->m_Verts.GetArray()[pVert->m_iReplacement]; 			float vb[4] = { 0.0f, 0.0f, 0.0f, 0.0f }; 			SkinVertexInto(pVertB, pTransforms, vb); 			pDest->m_Vec.x = (vb[0] - pDest->m_Vec.x) * m_fLODBlend + pDest->m_Vec.x; 			pDest->m_Vec.y = (vb[1] - pDest->m_Vec.y) * m_fLODBlend + pDest->m_Vec.y; 			pDest->m_Vec.z = (vb[2] - pDest->m_Vec.z) * m_fLODBlend + pDest->m_Vec.z; 			pDest->rhw = 1.0f / ((vb[3] - pDest->rhw) * m_fLODBlend + pDest->rhw); 		} 		else 			pDest->rhw = 1.0f / pDest->rhw; 		pDest->m_Vec.x = pDest->rhw * pDest->m_Vec.x; 		pDest->m_Vec.y = pDest->rhw * pDest->m_Vec.y; 		pDest->m_Vec.z = pDest->rhw * pDest->m_Vec.z; 		if (BOUNDS) 		{ 			if (pMin[0] <= pDest->m_Vec.x) { if (pMax[0] < pDest->m_Vec.x) pMax[0] = pDest->m_Vec.x; } else pMin[0] = pDest->m_Vec.x; 			if (pMin[1] <= pDest->m_Vec.y) { if (pMax[1] < pDest->m_Vec.y) pMax[1] = pDest->m_Vec.y; } else pMin[1] = pDest->m_Vec.y; 			if (pMin[2] <= pDest->m_Vec.z) { if (pMax[2] < pDest->m_Vec.z) pMax[2] = pDest->m_Vec.z; } else pMin[2] = pDest->m_Vec.z; 		} 		float fDot = fDx * pVert->m_Normal.x + fDy * pVert->m_Normal.y + fDz * pVert->m_Normal.z; 		float fR = fBaseR, fG = fBaseG, fB = fBaseB; 		if (0.0f < fDot) 		{ 			fR = (fLitR - fBaseR) * fDot + fBaseR; 			fG = (fLitG - fBaseG) * fDot + fBaseG; 			fB = (fLitB - fBaseB) * fDot + fBaseB; 		} 		UnkType_ModelLight *pLight = m_Unk3c; 		UnkType_ModelLight *pLightEnd = m_Unk3c + m_nModelLights; 		for (; pLight != pLightEnd; pLight++) 		{ 			float fLd = pVert->m_Normal.x * pLight->m_Unk10.x + pVert->m_Normal.y * pLight->m_Unk10.y + pVert->m_Normal.z * pLight->m_Unk10.z; 			if (0.0f < fLd) 			{ 				float fDist = (pVert->m_Vec.y - pLight->m_Unk00.y) * (pVert->m_Vec.y - pLight->m_Unk00.y) 					+ (pVert->m_Vec.z - pLight->m_Unk00.z) * (pVert->m_Vec.z - pLight->m_Unk00.z) 					+ (pVert->m_Vec.x - pLight->m_Unk00.x) * (pVert->m_Vec.x - pLight->m_Unk00.x); 				if (fDist < pLight->m_Unk0c) 				{ 					fLd = (pLight->m_Unk0c - fDist) * fLd; 					fR = fLd * pLight->m_Unk1c.x + fR; 					fG = fLd * pLight->m_Unk1c.y + fG; 					fB = fLd * pLight->m_Unk1c.z + fB; 				} 			} 		} 		if (255.0f < fR) 			fR = 255.0f; 		if (255.0f < fG) 			fG = 255.0f; 		if (255.0f < fB) 			fB = 255.0f; 		pLighting[0] = fR + pLighting[0]; 		pLighting[1] = fG + pLighting[1]; 		pLighting[2] = fB + pLighting[2]; 		pDest->rgb.r = (uint8)RoundFloatToInt(fR); 		pDest->rgb.g = (uint8)RoundFloatToInt(fG); 		pDest->rgb.b = (uint8)RoundFloatToInt(fB); 		pDest->rgb.a = m_Unk8a8; 		pfn(pDest); 	}
++#define MODELVERT_LOOP(BOUNDS, BLEND) 	for (; nVerts != 0; nVerts--, pVert++, pDest++) 	{ 		pDest->m_Vec.x = 0.0f; 		pDest->m_Vec.y = 0.0f; 		pDest->m_Vec.z = 0.0f; 		pDest->rhw = 0.0f; 		SkinVertexInto(pVert, pTransforms, &pDest->m_Vec.x); 		if (BLEND) 		{ 			ModelVert *pVertB = &pLOD2->m_Verts.GetArray()[pVert->m_iReplacement]; 			float vb[4] = { 0.0f, 0.0f, 0.0f, 0.0f }; 			SkinVertexInto(pVertB, pTransforms, vb); 			pDest->m_Vec.x = (vb[0] - pDest->m_Vec.x) * m_fLODBlend + pDest->m_Vec.x; 			pDest->m_Vec.y = (vb[1] - pDest->m_Vec.y) * m_fLODBlend + pDest->m_Vec.y; 			pDest->m_Vec.z = (vb[2] - pDest->m_Vec.z) * m_fLODBlend + pDest->m_Vec.z; 			pDest->rhw = 1.0f / ((vb[3] - pDest->rhw) * m_fLODBlend + pDest->rhw); 		} 		else 			pDest->rhw = 1.0f / pDest->rhw; 		pDest->m_Vec.x = pDest->rhw * pDest->m_Vec.x; 		pDest->m_Vec.y = pDest->rhw * pDest->m_Vec.y; 		pDest->m_Vec.z = pDest->rhw * pDest->m_Vec.z; 		if (BOUNDS) 		{ 			if (pMin[0] <= pDest->m_Vec.x) { if (pMax[0] < pDest->m_Vec.x) pMax[0] = pDest->m_Vec.x; } else pMin[0] = pDest->m_Vec.x; 			if (pMin[1] <= pDest->m_Vec.y) { if (pMax[1] < pDest->m_Vec.y) pMax[1] = pDest->m_Vec.y; } else pMin[1] = pDest->m_Vec.y; 			if (pMin[2] <= pDest->m_Vec.z) { if (pMax[2] < pDest->m_Vec.z) pMax[2] = pDest->m_Vec.z; } else pMin[2] = pDest->m_Vec.z; 		} 		float fDot = fDx * pVert->m_Normal.x + fDy * pVert->m_Normal.y + fDz * pVert->m_Normal.z; 		float fR = fBaseR, fG = fBaseG, fB = fBaseB; 		if (0.0f < fDot) 		{ 			fR = (fLitR - fBaseR) * fDot + fBaseR; 			fG = (fLitG - fBaseG) * fDot + fBaseG; 			fB = (fLitB - fBaseB) * fDot + fBaseB; 		} 		UnkType_ModelLight *pLight = m_Unk3c; 		UnkType_ModelLight *pLightEnd = m_Unk3c + m_nModelLights; 		for (; pLight != pLightEnd; pLight++) 		{ 			float fLd = pVert->m_Normal.x * pLight->m_Unk10.x + pVert->m_Normal.y * pLight->m_Unk10.y + pVert->m_Normal.z * pLight->m_Unk10.z; 			if (0.0f < fLd) 			{ 				float fDist = (pVert->m_Vec.y - pLight->m_Unk00.y) * (pVert->m_Vec.y - pLight->m_Unk00.y) 					+ (pVert->m_Vec.z - pLight->m_Unk00.z) * (pVert->m_Vec.z - pLight->m_Unk00.z) 					+ (pVert->m_Vec.x - pLight->m_Unk00.x) * (pVert->m_Vec.x - pLight->m_Unk00.x); 				if (fDist < pLight->m_Unk0c) 				{ 					fLd = (pLight->m_Unk0c - fDist) * fLd; 					fR = fLd * pLight->m_Unk1c.x + fR; 					fG = fLd * pLight->m_Unk1c.y + fG; 					fB = fLd * pLight->m_Unk1c.z + fB; 				} 			} 		} 		if (255.0f < fR) 			fR = 255.0f; 		if (255.0f < fG) 			fG = 255.0f; 		if (255.0f < fB) 			fB = 255.0f; 		pLighting[0] = fR + pLighting[0]; 		pLighting[1] = fG + pLighting[1]; 		pLighting[2] = fB + pLighting[2]; 		pDest->rgb.r = (uint8)RoundFloatToInt(fR); 		pDest->rgb.g = (uint8)RoundFloatToInt(fG); 		pDest->rgb.b = (uint8)RoundFloatToInt(fB); 		pDest->rgb.a = m_Unk8a8; 		pfn((UnkType_ModelDrawerVertexView *)this, (UnkType_ModelVertex *)pVert, pDest); 	}
+ 
+ // guess: skins, lights and projects the vertices of one piece into pDest (TL vertices), calls the per-vertex generator,
+ // accumulates the vertex colours into pLighting and (bBounds) the min/max of the projected positions into pMin/pMax.
+@@ -1141,7 +1141,10 @@
+ void ModelDraw::FUN_10004660(PieceLOD *pLOD, PieceLOD *pLOD2, TLVertex *pDest, void *pfnPerVertex, LTMatrix *pTransforms,
+ 	float *pLighting, char bBounds, float *pMin, float *pMax)
+ {
+-	void (__fastcall *pfn)(TLVertex *) = (void (__fastcall *)(TLVertex *))pfnPerVertex;
++	// avp360: os geradores por vertice (FUN_10001420/10001490) recebem o drawer, o vertice do modelo e o destino; no x86 o
++	// drawer e o vertice iam em ecx/edx (__fastcall) e a chamada so mostrava o destino. No PowerPC eles precisam ir explicitos.
++	void (*pfn)(UnkType_ModelDrawerVertexView *, UnkType_ModelVertex *, TLVertex *) =
++		(void (*)(UnkType_ModelDrawerVertexView *, UnkType_ModelVertex *, TLVertex *))pfnPerVertex;
+ 	float fScale = m_DirLightAmount;
+ 	float fDx = fScale * m_DirLightDir.x;
+ 	float fDy = fScale * m_DirLightDir.y;
+diff -ruN --binary '--exclude=.git' a/src/d3dren/unk/10007930.cpp b/src/d3dren/unk/10007930.cpp
+--- a/src/d3dren/unk/10007930.cpp	2026-11-05 12:25:15.919206078 -0300
++++ b/src/d3dren/unk/10007930.cpp	2026-12-17 10:20:05.414319700 -0300
+@@ -114,12 +114,16 @@
+ // The dynamic light setup object of FUN_100325e8 (unit unk/10030bb0, package W9: UnkType_DynLMSetup derives from UnkType_LMLock of include/d3dren/lightmap.h; this unit
+ // declares the same-named types with the call shape only, because including lightmap.h here changes the code of FUN_100088ec / FUN_10008a23 (4 bytes each, measured):
+ // the two structs below are layout-only views of W9's, the names are the decorated-name part of the shared prototype).
++#if defined(AVP_XBOX360)
++#include "d3dren/lightmap.h" // Construct PFormat and its virtual table.
++#else
+ struct UnkType_LMLock
+ {
+ 	uint8	m_Pad00[0x54];
+ 	int FUN_10034af0(WorldPoly *pPoly, int bClear, uint32 width = 0, uint32 height = 0);	// 0x10034af0
+ 	int FUN_10034c7c(int bUpload);																// 0x10034c7c
+ };
++#endif
+ struct UnkType_DynLMSetup : public UnkType_LMLock
+ {
+ };
+@@ -334,6 +338,8 @@
+ 	if (!pBucket)
+ 	{
+ 		pBucket = (UnkType_PoolBucket *)sb_Allocate(&DAT_10058c98);
++		if (!pBucket)
++			return 0;	// avp360: sem memoria; descarta o poligono em vez de escrever no endereco 0
+ 		pBucket->m_Unk00 = pTexture;
+ 		ppSlots[iSlot] = pBucket;
+ 		pBucket->m_Unk04 = 0;
+@@ -341,6 +347,8 @@
+ 		*ppBucketList = pBucket;
+ 	}
+ 	pNode = (UnkType_PoolNode *)sb_Allocate(&DAT_10058758);
++	if (!pNode)
++		return 0;	// avp360: idem
+ 	pNode->m_Unk10 = pBucket->m_Unk04;
+ 	pBucket->m_Unk04 = pNode;
+ 	pNode->m_Unk00 = pPoly;
+diff -ruN --binary '--exclude=.git' a/src/d3dren/unk/100098d0.cpp b/src/d3dren/unk/100098d0.cpp
+--- a/src/d3dren/unk/100098d0.cpp	2026-11-05 12:25:15.919206078 -0300
++++ b/src/d3dren/unk/100098d0.cpp	2026-12-14 11:06:27.020366700 -0300
+@@ -256,10 +256,12 @@
+ 				return;
+ 			}
+ 		}
++		// avp360: the branches were swapped. Only the environment mapped polys are still in world space here (see bNeedProject and
++		// the twin in unk/10022bc5); the others were projected twice and vanished, leaving black walls.
+ 		if (bEnvMap)
+-			g_pD3DDevice->DrawPrimitive(D3DPT_TRIANGLEFAN, 0x1c4, pDest, nVerts, 0);
+-		else
+ 			FUN_1000ad48(pDest, nVerts, &g_ViewParams, 0x1c4);
++		else
++			g_pD3DDevice->DrawPrimitive(D3DPT_TRIANGLEFAN, 0x1c4, pDest, nVerts, 0);
+ 	}
+ 	if (g_bChromaKeyPass != 0)
+ 	{
+diff -ruN --binary '--exclude=.git' a/src/d3dren/unk/100323f9.cpp b/src/d3dren/unk/100323f9.cpp
+--- a/src/d3dren/unk/100323f9.cpp	2026-11-05 12:25:15.919206078 -0300
++++ b/src/d3dren/unk/100323f9.cpp	2026-12-14 10:54:59.211047700 -0300
 @@ -162,7 +162,16 @@
  	pEnd = (uint32 *)((uint8 *)pIn + nBytes);
  	while (pCur < pEnd)
@@ -289,9 +1187,32 @@ diff -ruN --binary a/src/d3dren/unk/100323f9.cpp b/src/d3dren/unk/100323f9.cpp
  		if (dwTexel & 0x80000000)
  		{
  			nCount = *(uint8 *)pCur;
-diff -ruN --binary a/src/d3dren/unk/100329b0.cpp b/src/d3dren/unk/100329b0.cpp
---- a/src/d3dren/unk/100329b0.cpp	2026-11-05 15:19:12.280169299 -0300
-+++ b/src/d3dren/unk/100329b0.cpp	2026-11-05 15:19:12.891395334 -0300
+diff -ruN --binary '--exclude=.git' a/src/d3dren/unk/10032583.cpp b/src/d3dren/unk/10032583.cpp
+--- a/src/d3dren/unk/10032583.cpp	2026-11-05 12:25:15.919206078 -0300
++++ b/src/d3dren/unk/10032583.cpp	2026-12-22 08:33:10.540414100 -0300
+@@ -231,8 +231,8 @@
+ {
+ 	int iRow = ((uint8)(int)(fIntensity * 255.0f)) * 0x100;
+ 
+-	return (((DAT_10082168.m_Unk00[iRow + pColor[2]] & 0xf8) << 5 | (DAT_10082168.m_Unk00[iRow + pColor[1]] & 0xf8)) << 2) |
+-		(DAT_10082168.m_Unk00[iRow + pColor[0]] >> 3);
++	return (((DAT_10082168.m_Unk00[iRow + ((TLRGB *)pColor)->r] & 0xf8) << 5 | (DAT_10082168.m_Unk00[iRow + ((TLRGB *)pColor)->g] & 0xf8)) << 2) |
++		(DAT_10082168.m_Unk00[iRow + ((TLRGB *)pColor)->b] >> 3);
+ }
+ 
+ // guess: the 32 bit version of FUN_1003273a (same fStepY-before-fY first-reference order).
+@@ -285,6 +285,6 @@
+ {
+ 	int iRow = ((uint8)(int)(fIntensity * 255.0f)) * 0x100;
+ 
+-	return (DAT_10082168.m_Unk00[iRow + pColor[2]] << 8 | DAT_10082168.m_Unk00[iRow + pColor[1]]) << 8 |
+-		DAT_10082168.m_Unk00[iRow + pColor[0]];
++	return (DAT_10082168.m_Unk00[iRow + ((TLRGB *)pColor)->r] << 8 | DAT_10082168.m_Unk00[iRow + ((TLRGB *)pColor)->g]) << 8 |
++		DAT_10082168.m_Unk00[iRow + ((TLRGB *)pColor)->b];
+ }
+diff -ruN --binary '--exclude=.git' a/src/d3dren/unk/100329b0.cpp b/src/d3dren/unk/100329b0.cpp
+--- a/src/d3dren/unk/100329b0.cpp	2026-11-05 12:25:15.919206078 -0300
++++ b/src/d3dren/unk/100329b0.cpp	2026-12-14 10:54:59.215052000 -0300
 @@ -21,6 +21,9 @@
  // gets a descriptive local name.
  inline int MulHigh(int a, int b)
@@ -310,9 +1231,38 @@ diff -ruN --binary a/src/d3dren/unk/100329b0.cpp b/src/d3dren/unk/100329b0.cpp
  }
  
  // guess: the context of one dynamic light on one polygon's lightmap (0x64 bytes, a stack object of FUN_10032c40 and
-diff -ruN --binary a/src/kernel/sys/win/dsys_interface.cpp b/src/kernel/sys/win/dsys_interface.cpp
---- a/src/kernel/sys/win/dsys_interface.cpp	2026-11-05 15:19:12.283031771 -0300
-+++ b/src/kernel/sys/win/dsys_interface.cpp	2026-11-05 15:19:12.603395401 -0300
+diff -ruN --binary '--exclude=.git' a/src/kernel/io/sys/win/de_file.cpp b/src/kernel/io/sys/win/de_file.cpp
+--- a/src/kernel/io/sys/win/de_file.cpp	2026-11-05 12:25:15.920548658 -0300
++++ b/src/kernel/io/sys/win/de_file.cpp	2026-12-14 09:42:30.134350200 -0300
+@@ -224,11 +224,13 @@
+ 				sizeRead = m_pRezItm->Read((BYTE*)pData, size, seekOffset);
+ 			}
+ 
+-			LeaveCriticalSection(&m_pTree->m_CriticalSection);
+-
++			// avp360: these were written after leaving: two threads (music and game) could mix them up.
+ 			m_SeekOffset += sizeRead;
+ 			g_pDeFileLastRezItm = m_pRezItm;
+ 			g_nDeFileLastRezPos = m_SeekOffset;
++
++			LeaveCriticalSection(&m_pTree->m_CriticalSection);
++
+ 			if(sizeRead != size)
+ 			{
+ 				memset(pData, 0, size);
+@@ -496,6 +498,9 @@
+ 		if(!fp)
+ 			return LTNULL;
+ 
++#if defined(AVP_XBOX360)
++		setvbuf(fp, NULL, _IOFBF, 16 * 1024);	// newlib uses 1 KB here: one disk access per KB
++#endif
+ 		fseek(fp, 0, SEEK_END);
+ 		uint32 fileLen = ftell(fp);
+ 		fseek(fp, 0, SEEK_SET);
+diff -ruN --binary '--exclude=.git' a/src/kernel/sys/win/dsys_interface.cpp b/src/kernel/sys/win/dsys_interface.cpp
+--- a/src/kernel/sys/win/dsys_interface.cpp	2026-11-05 12:25:15.920548658 -0300
++++ b/src/kernel/sys/win/dsys_interface.cpp	2026-12-14 10:04:15.778966900 -0300
 @@ -426,6 +426,11 @@
  
  	pList = LTNULL;
@@ -325,9 +1275,26 @@ diff -ruN --binary a/src/kernel/sys/win/dsys_interface.cpp b/src/kernel/sys/win/
  	handle = _findfirst("*.ren", &data);
  	if(handle != -1)
  	{
-diff -ruN --binary a/src/kernel/sys/win/load_pcx.cpp b/src/kernel/sys/win/load_pcx.cpp
---- a/src/kernel/sys/win/load_pcx.cpp	2026-11-05 15:19:12.283589248 -0300
-+++ b/src/kernel/sys/win/load_pcx.cpp	2026-11-05 15:19:12.591995434 -0300
+@@ -631,8 +636,16 @@
+ 
+ 
+ // FUNCTION: LITHTECH 0x00435060
++#if defined(AVP_XBOX360)
++extern "C" int avp360_on_game_thread(void);	// xmem.c
++#endif
+ void dsi_OnMemoryFailure()
+ {
++#if defined(AVP_XBOX360)
++	// avp360: de outra thread (som, filme, leitura) o longjmp pularia para a pilha errada: la quem pediu recebe NULL.
++	if(!avp360_on_game_thread())
++		return;
++#endif
+ 	longjmp(g_ClientGlob.m_MemoryJmp, 1);
+ }
+ 
+diff -ruN --binary '--exclude=.git' a/src/kernel/sys/win/load_pcx.cpp b/src/kernel/sys/win/load_pcx.cpp
+--- a/src/kernel/sys/win/load_pcx.cpp	2026-11-05 12:24:15.158162389 -0300
++++ b/src/kernel/sys/win/load_pcx.cpp	2026-11-05 09:59:57.880533900 -0300
 @@ -39,6 +39,17 @@
  
  	// Read in the header.
@@ -346,9 +1313,242 @@ diff -ruN --binary a/src/kernel/sys/win/load_pcx.cpp b/src/kernel/sys/win/load_p
  	if(pcxHdr.bitsPerPixel != 8)
  	{
  		return LTFALSE;
-diff -ruN --binary a/src/lithshared/rezmgr/rezmgr.cpp b/src/lithshared/rezmgr/rezmgr.cpp
---- a/src/lithshared/rezmgr/rezmgr.cpp	2026-11-05 15:19:12.291825741 -0300
-+++ b/src/lithshared/rezmgr/rezmgr.cpp	2026-11-05 15:19:12.673107932 -0300
+diff -ruN --binary '--exclude=.git' a/src/kernel/sys/win/streamsim.cpp b/src/kernel/sys/win/streamsim.cpp
+--- a/src/kernel/sys/win/streamsim.cpp	2026-11-05 12:24:15.158162389 -0300
++++ b/src/kernel/sys/win/streamsim.cpp	2026-12-14 10:02:53.156144500 -0300
+@@ -4,6 +4,7 @@
+ // The Release()s (0x00463340), SSMemStream::GetLen and SSBufStream::GetPos were folded into
+ // identical code elsewhere.
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include "bdefs.h"
+ #include "genltstream.h"
+@@ -398,7 +399,7 @@
+ 		fseek(fp, 0, SEEK_SET);
+ 
+ 		pRet = new SSMemStream(256);
+-		if(pRet->m_Buffer.SetSize(len))
++		if(len > 0 && pRet->m_Buffer.SetSize(len))
+ 		{
+ 			amtRead = fread(pRet->m_Buffer.GetArray(), 1, len, fp);
+ 			if(amtRead != len)
+@@ -420,6 +421,99 @@
+ }
+ 
+ 
++#if defined(AVP_XBOX360)
++// avp360: jogo salvo montado na memoria. Cresce por dobro com realloc e falta de memoria vira erro do save, nao do jogo.
++class SSSaveStream : public CGenLTStream
++{
++public:
++	SSSaveStream() { m_pData = LTNULL; m_Len = m_Max = m_Pos = 0; m_bError = LTFALSE; }
++	~SSSaveStream() { free(m_pData); }
++
++	void		Release()			{ delete this; }
++	LTRESULT	ErrorStatus()		{ return m_bError ? LT_ERROR : LT_OK; }
++	LTRESULT	GetPos(uint32 *offset)	{ *offset = m_Pos; return LT_OK; }
++	LTRESULT	GetLen(uint32 *len)	{ *len = m_Len; return LT_OK; }
++
++	LTRESULT	Read(void *pData, uint32 size)
++	{
++		memset(pData, 0, size);
++		m_bError = LTTRUE;
++		return LT_ERROR;
++	}
++
++	LTRESULT	SeekTo(uint32 offset)
++	{
++		if(offset > m_Len)
++			return LT_ERROR;
++		m_Pos = offset;
++		return LT_OK;
++	}
++
++	LTRESULT	Write(const void *pData, uint32 size)
++	{
++		if(size == 0)
++			return LT_OK;
++		if(m_bError)
++			return LT_ERROR;
++		if(m_Pos + size > m_Max)
++		{
++			uint32 newMax = m_Max ? m_Max * 2 : 256 * 1024;
++			while(newMax < m_Pos + size)
++				newMax *= 2;
++			uint8 *pNew = (uint8*)realloc(m_pData, newMax);
++			if(!pNew)
++			{
++				m_bError = LTTRUE;
++				return LT_ERROR;
++			}
++			m_pData = pNew;
++			m_Max = newMax;
++		}
++		memcpy(m_pData + m_Pos, pData, size);
++		m_Pos += size;
++		if(m_Pos > m_Len)
++			m_Len = m_Pos;
++		return LT_OK;
++	}
++
++	uint8	*m_pData;
++	uint32	m_Len, m_Max, m_Pos;
++	LTBOOL	m_bError;
++};
++
++ILTStream* streamsim_OpenSaveStream()
++{
++	return new SSSaveStream;
++}
++
++// Grava em <nome>.tmp e so depois troca pelo definitivo: desligar o console no meio nao estraga o save anterior.
++LTBOOL streamsim_CommitSaveStream(ILTStream *pStream, const char *pFilename)
++{
++	SSSaveStream *pSave = (SSSaveStream*)pStream;
++	char tempName[300];
++	FILE *fp;
++	LTBOOL bOk;
++
++	if(pSave->m_bError || pSave->m_Len == 0 || strlen(pFilename) > sizeof(tempName) - 5)
++		return LTFALSE;
++
++	sprintf(tempName, "%s.tmp", pFilename);
++	fp = fopen(tempName, "wb");
++	if(!fp)
++		return LTFALSE;
++	setvbuf(fp, LTNULL, _IONBF, 0);
++	bOk = fwrite(pSave->m_pData, 1, pSave->m_Len, fp) == pSave->m_Len;
++	if(fclose(fp) != 0)
++		bOk = LTFALSE;
++	if(bOk && rename(tempName, pFilename) != 0)
++		bOk = LTFALSE;
++	if(!bOk)
++		remove(tempName);
++	return bOk;
++}
++#endif
++
++
+ // FUNCTION: LITHTECH 0x004972a0
+ ILTStream* streamsim_MemStreamFromBuffer( uint8 *pData, uint32 dwDataSize )
+ {
+diff -ruN --binary '--exclude=.git' a/src/lithshared/rezmgr/rezfile.cpp b/src/lithshared/rezmgr/rezfile.cpp
+--- a/src/lithshared/rezmgr/rezfile.cpp	2026-11-05 12:25:15.922872240 -0300
++++ b/src/lithshared/rezmgr/rezfile.cpp	2026-12-14 10:46:46.654098800 -0300
+@@ -10,6 +10,10 @@
+ #include "rezmgr.h"
+ #include <string.h>
+ #include <sys/stat.h>
++#if defined(AVP_XBOX360)
++#include "xfcache.h"
++extern "C" int avp360_on_game_thread(void); // xmem.c
++#endif
+ 
+ // -----------------------------------------------------------------------------------------
+ // CBaseRezFileList
+@@ -59,12 +63,18 @@
+   m_pFile = NULL;
+   m_sFileName = NULL;
+   m_nLastSeekPos = 0xFFFFFFFF;
++#if defined(AVP_XBOX360)
++  m_nCache = -1;
++#endif
+ };
+ 
+ 
+ // -----------------------------------------------------------------------------------------
+ // FUNCTION: LITHTECH 0x004b1df0
+ CRezFile::~CRezFile() {
++#if defined(AVP_XBOX360)
++  if (m_nCache >= 0) Close();
++#endif
+   if (m_pFile != NULL) Close();
+   if (m_sFileName != NULL) delete [] m_sFileName;
+ };
+@@ -73,6 +83,30 @@
+ // -----------------------------------------------------------------------------------------
+ // FUNCTION: LITHTECH 0x004b1e50
+ DWORD CRezFile::Read(DWORD nItemPos, DWORD nItemOffset, DWORD nSize, void* pData) {
++#if defined(AVP_XBOX360)
++  if (m_nCache >= 0) {
++    // Models and worlds are read 1 to 4 bytes at a time (five million reads in a level load), and each trip to the block
++    // cache takes its lock: small reads of the game thread come from a window of the file.
++    const DWORD nPos = nItemPos+nItemOffset;
++    if (nSize <= 1024 && avp360_on_game_thread()) {
++      static BYTE s_aWindow[4096];
++      static DWORD s_nWinPos, s_nWinLen;
++      static int s_nWinFile = -1;
++      static DWORD s_nWinOpen;
++      if (s_nWinFile != m_nCache || s_nWinOpen != m_nOpenSerial || nPos < s_nWinPos || nPos + nSize > s_nWinPos + s_nWinLen) {
++        s_nWinLen = xfc_read(m_nCache, nPos, s_aWindow, sizeof s_aWindow);
++        s_nWinPos = nPos;
++        s_nWinFile = m_nCache;
++        s_nWinOpen = m_nOpenSerial;
++        if (nSize > s_nWinLen) return 0;
++      }
++      memcpy(pData, s_aWindow + (nPos - s_nWinPos), nSize);
++      return nSize;
++    }
++    const DWORD nRead = xfc_read(m_nCache, nPos, pData, nSize);
++    return nRead == nSize ? nRead : 0;
++  }
++#endif
+   ASSERT(m_pFile != NULL);
+   ASSERT(pData != NULL);
+   ASSERT(m_pRezMgr != NULL);
+@@ -142,6 +176,12 @@
+ // -----------------------------------------------------------------------------------------
+ // FUNCTION: LITHTECH 0x004b1fa0
+ BOOL CRezFile::Open(const char* sFileName, BOOL bReadOnly, BOOL bCreateNew) {
++#if defined(AVP_XBOX360)
++  static DWORD s_nOpenSerial;
++  m_nOpenSerial = ++s_nOpenSerial;
++  if (bReadOnly && !bCreateNew) m_nCache = xfc_open(sFileName);
++  if (m_nCache < 0)
++#endif
+   do {
+     if (bCreateNew) {
+       if (bReadOnly) return FALSE;
+@@ -174,6 +214,15 @@
+ // -----------------------------------------------------------------------------------------
+ // FUNCTION: LITHTECH 0x004b2050
+ BOOL CRezFile::Close() {
++#if defined(AVP_XBOX360)
++  if (m_nCache >= 0) {
++    xfc_close(m_nCache);
++    m_nCache = -1;
++    if (m_sFileName != NULL) delete [] m_sFileName;
++    m_sFileName = NULL;
++    return TRUE;
++  }
++#endif
+   ASSERT(m_pRezMgr != NULL);
+   BOOL bRetVal;
+   int nCheck;
+@@ -202,6 +251,9 @@
+ // -----------------------------------------------------------------------------------------
+ // FUNCTION: LITHTECH 0x004b20b0
+ BOOL CRezFile::Flush() {
++#if defined(AVP_XBOX360)
++  if (m_nCache >= 0) return TRUE;
++#endif
+   ASSERT(m_pFile != NULL);
+   ASSERT(m_pRezMgr != NULL);
+   m_nLastSeekPos = 0xFFFFFFFF;
+@@ -228,6 +280,9 @@
+ // -----------------------------------------------------------------------------------------
+ // FUNCTION: LITHTECH 0x004b20f0
+ BOOL CRezFile::VerifyFileOpen() {
++#if defined(AVP_XBOX360)
++  if (m_nCache >= 0) return TRUE;
++#endif
+   m_nLastSeekPos = 0xFFFFFFFF;
+ 
+   // check if the files is even supposed to be open
+diff -ruN --binary '--exclude=.git' a/src/lithshared/rezmgr/rezmgr.cpp b/src/lithshared/rezmgr/rezmgr.cpp
+--- a/src/lithshared/rezmgr/rezmgr.cpp	2026-11-05 12:25:15.923049568 -0300
++++ b/src/lithshared/rezmgr/rezmgr.cpp	2026-11-26 11:55:08.814426100 -0300
 @@ -52,6 +52,21 @@
    BYTE  IsSorted;           // If 0 then data is not sorted if 1 then it is sorted
  };
@@ -457,28 +1657,521 @@ diff -ruN --binary a/src/lithshared/rezmgr/rezmgr.cpp b/src/lithshared/rezmgr/re
  
    // store header values in RezMgr class
    if (Header.LargestKeyAry > m_nLargestKeyAry) m_nLargestKeyAry = Header.LargestKeyAry;
-diff -ruN --binary a/src/model/model_load.cpp b/src/model/model_load.cpp
---- a/src/model/model_load.cpp	2026-11-05 15:19:12.287104169 -0300
-+++ b/src/model/model_load.cpp	2026-11-05 15:19:12.656977526 -0300
-@@ -66,7 +66,14 @@
- 		return LTFALSE;
+@@ -1570,16 +1591,16 @@
+   ASSERT(pStr != NULL);
+   if (pStr == NULL) return 0;
+   REZTYPE nType = 0;
+-  BYTE* pType = (BYTE*)&nType;
  
+   // figure out length of string
+   int nStrLen = strlen(pStr);
+ 
+-  // store string in type
+-  if (nStrLen > 0) pType[nStrLen-1] = pStr[0];
+-  if (nStrLen > 1) pType[nStrLen-2] = pStr[1];
+-  if (nStrLen > 2) pType[nStrLen-3] = pStr[2];
+-  if (nStrLen > 3) pType[nStrLen-4] = pStr[3];
++  // store string in type (avp360: por deslocamento, o byte i fica nos bits 8*i como no x86; a versao por ponteiro
++  // dependia da ordem dos bytes e no PowerPC nao batia com os tipos lidos do .rez)
++  if (nStrLen > 0) nType |= ((REZTYPE)(BYTE)pStr[0]) << (8 * (nStrLen-1));
++  if (nStrLen > 1) nType |= ((REZTYPE)(BYTE)pStr[1]) << (8 * (nStrLen-2));
++  if (nStrLen > 2) nType |= ((REZTYPE)(BYTE)pStr[2]) << (8 * (nStrLen-3));
++  if (nStrLen > 3) nType |= ((REZTYPE)(BYTE)pStr[3]) << (8 * (nStrLen-4));
+ 
+   return nType;
+ };
+@@ -1589,7 +1610,7 @@
+ void CRezMgr::TypeToStr(REZTYPE nType, char* sType) {
+   ASSERT(sType != NULL);
+   if (sType == NULL) return;
+-  BYTE* pType = (BYTE*)&nType;
++  BYTE pType[4] = { (BYTE)nType, (BYTE)(nType >> 8), (BYTE)(nType >> 16), (BYTE)(nType >> 24) };
+   int nStrLen = 0;
+ 
+   // figure out the length of the string
+diff -ruN --binary '--exclude=.git' a/src/model/model.cpp b/src/model/model.cpp
+--- a/src/model/model.cpp	2026-11-05 12:25:15.923322796 -0300
++++ b/src/model/model.cpp	2026-11-26 15:20:49.699860500 -0300
+@@ -1020,7 +1020,6 @@
+ {
+ 	uint32 i;
+ 	AnimInfo *pInfo;
+-
+ 	for(i=0; i < NumAnims(); i++)
+ 	{
+ 		pInfo = GetAnimInfo(i);
+diff -ruN --binary '--exclude=.git' a/src/model/model_load.cpp b/src/model/model_load.cpp
+--- a/src/model/model_load.cpp	2026-11-05 12:25:15.923322796 -0300
++++ b/src/model/model_load.cpp	2026-12-14 10:33:05.330589900 -0300
+@@ -3,6 +3,12 @@
+ // (see out\loader\spec_talon_abc12.md for the file layout).
+ // Model::Load uses STLport containers (the engine's copy in lithshared/stl).
+ // FLAGS: /O2 /D__STL_NO_EXCEPTION_HEADER /D__STL_NO_NEW_NEW_HEADER /D__STL_NO_BAD_ALLOC /IE:/AVP2Source/build/proj/LT2/lithshared/stl /IE:/MSVC6/VC98/MFC
++#include <stdio.h>
++#if defined(AVP_XBOX360)
++#define AVPFAIL() fprintf(stderr, "avp2: model_load falha linha %d\n", __LINE__)
++#else
++#define AVPFAIL()
++#endif
+ #include <string.h>
+ #include <vector>
+ #include <set>
+@@ -37,6 +43,15 @@
+ 	{
+ 		file.ReadString(sectionName, sizeof(sectionName));
+ 		file >> nextSection;
++#if defined(AVP_XBOX360)
++		if (strcmp(pSectionName, "Header") == 0 && i < 6)
++		{
++			uint32 len = 0;
++			file.GetLen(&len);
++			avp360_trace("avp2: FindSection(Header) #%u nome='%.20s' prox=%u len=%u\n", (unsigned)i, sectionName,
++				(unsigned)nextSection, (unsigned)len);
++		}
++#endif
+ 
+ 		if(strcmp(pSectionName, sectionName) == 0)
+ 			return LTTRUE;
+@@ -47,7 +62,7 @@
+ 		file.SeekTo(nextSection);
+ 	}
+ 
+-	return LTFALSE;
++	do { AVPFAIL(); return LTFALSE; } while(0);
+ }
+ 
+ 
+@@ -61,28 +76,43 @@
+ {
+ 	uint32 i;
+ 	AnimNode *pChild;
+-
+ 	if(!m_KeyFrames.SetSize2(m_pAnim->m_KeyFrames.GetSize(), GetModel()->GetAlloc()))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
++#if defined(AVP_XBOX360)
++	// avp360: todos os keyframes do no numa leitura so (eram 1 leitura + 8 trocas de funcao por keyframe: a carga de um
++	// modelo com 286 animacoes levava minutos); translacao e quaternio sao floats little-endian.
++	{
++		uint32 nKeys = m_pAnim->m_KeyFrames.GetSize();
++		if(nKeys)
++		{
++			uint32 *pW = (uint32*)&m_KeyFrames[0];
++			file.Read(pW, nKeys * sizeof(NodeKeyFrame));
++			for(uint32 w=0; w < nKeys * (sizeof(NodeKeyFrame) / 4); w++)
++				pW[w] = __builtin_bswap32(pW[w]);
++		}
++	}
++#else
  	for(i=0; i < m_pAnim->m_KeyFrames.GetSize(); i++)
 +	{
  		file.Read(&m_KeyFrames[i], sizeof(NodeKeyFrame));
-+#if defined(AVP_XBOX360)
-+		// avp360: translacao e quaternio, so floats little-endian
-+		for(uint32 w=0; w < sizeof(NodeKeyFrame) / 4; w++)
-+			avp360_ByteSwap((uint8*)&m_KeyFrames[i] + w*4, 4);
-+#endif
+-
 +	}
- 
++#endif
  	if(!m_Children.SetSizeInit4(m_pNode->NumChildren(), LTNULL, GetModel()->GetAlloc()))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	for(i=0; i < m_pNode->NumChildren(); i++)
+ 	{
+ 		pChild = LNew_2P(GetModel()->GetAlloc(), AnimNode, GetAnim(), this);
+ 		if(!pChild)
+-			return LTFALSE;
++			do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 		pChild->m_pNode = m_pNode->GetChild(i);
+ 		if(!pChild->Load(file))
+ 		{
+ 			LDelete(GetModel()->GetAlloc(), pChild);
+ 			DeleteAndClearArray2(m_Children, GetModel()->GetAlloc());
+-			return LTFALSE;
++			do { AVPFAIL(); return LTFALSE; } while(0);
+ 		}
+ 
+ 		m_Children[i] = pChild;
+@@ -114,15 +144,23 @@
+ 			file >> m_InterpolationMS;
+ 
+ 		file >> nKeyFrames;
++#if defined(AVP_XBOX360)
++		{
++			static int s_n;
++			if (s_n++ < 40)
++				fprintf(stderr, "avp2: ModelAnim::Load '%.32s' ver=%u keyframes=%u\n", m_pName ? m_pName : "?",
++					(unsigned)m_pModel->m_FileVersion, (unsigned)nKeyFrames);
++		}
++#endif
+ 		if(!m_KeyFrames.SetSize2(nKeyFrames, m_pModel->GetAlloc()))
+-			return LTFALSE;
++			do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 		for(i=0; i < nKeyFrames; i++)
+ 		{
+ 			pKeyFrame = &m_KeyFrames[i];
+ 			file >> pKeyFrame->m_Time;
+ 			if(!m_pModel->LoadString(file, pKeyFrame->m_pString))
+-				return LTFALSE;
++				do { AVPFAIL(); return LTFALSE; } while(0);
+ 		}
+ 
+ 		m_pRootNode->m_pNode = m_pModel->GetRootNode();
+@@ -130,7 +168,7 @@
+ 			return SetupNodeLists(LTTRUE);
+ 	}
+ 
+-	return LTFALSE;
++	do { AVPFAIL(); return LTFALSE; } while(0);
+ }
+ 
+ 
+@@ -147,7 +185,7 @@
+ 	LTMatrix mGlobalTransform;
+ 
+ 	if(!m_pModel->LoadString(file, m_pName))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	file >> m_NodeIndex;
+ 	file >> m_Flags;
+@@ -163,19 +201,19 @@
+ 	file >> nChildren;
+ 
+ 	if(!m_Children.SetSizeInit4(nChildren, LTNULL, m_pModel->GetAlloc()))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	for(i=0; i < nChildren; i++)
+ 	{
+ 		pChild = LNew_1P(m_pModel->GetAlloc(), ModelNode, m_pModel);
+ 		if(!pChild)
+-			return LTFALSE;
++			do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 		if(!pChild->Load(file))
+ 		{
+ 			LDelete(m_pModel->GetAlloc(), pChild);
+ 			DeleteAndClearArray2(m_Children, m_pModel->GetAlloc());
+-			return LTFALSE;
++			do { AVPFAIL(); return LTFALSE; } while(0);
+ 		}
+ 
+ 		m_Children[i] = pChild;
+@@ -199,7 +237,7 @@
+ 	if(m_pAnim)
+ 		return m_pAnim->Load(file);
+ 
+-	return LTFALSE;
++	do { AVPFAIL(); return LTFALSE; } while(0);
+ }
+ 
+ 
+@@ -213,12 +251,12 @@
+ 	uint32 i;
+ 
+ 	if(!m_pParentModel)
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	file >> m_ModelStamp;
+ 
+ 	if(!m_Relation.SetSize2(m_pParentModel->NumNodes(), m_pParentModel->GetAlloc()))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	for(i=0; i < m_pParentModel->NumNodes(); i++)
+ 	{
+@@ -245,7 +283,7 @@
+ 	// Triangles.
+ 	file >> nTris;
+ 	if(!m_Tris.SetSize2(nTris, m_pModel->GetAlloc()))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	for(i=0; i < nTris; i++)
+ 	{
+@@ -260,7 +298,7 @@
+ 	// Vertices.
+ 	file >> nVerts;
+ 	if(!m_Verts.SetSize2(nVerts, m_pModel->GetAlloc()))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	for(i=0; i < nVerts; i++)
+ 	{
+@@ -272,7 +310,7 @@
+ 		pVert->m_iReplacement = val;
+ 
+ 		if(curWeight + pVert->m_nWeights > m_pModel->m_VertexWeights.GetSize())
+-			return LTFALSE;
++			do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 		if(pVert->m_nWeights > 0)
+ 		{
+@@ -323,21 +361,21 @@
+ 
+ 	nLODs = m_pPieceModel->m_LODDists.GetSize();
+ 	if(!m_LODs.SetSize2(nLODs, m_pPieceModel->GetAlloc()))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	for(i=0; i < nLODs; i++)
+ 		m_LODs[i].Init(m_pPieceModel);
+ 
+ 	if(file.ReadString(m_Name, sizeof(m_Name)) != LT_OK)
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	if(!PieceLOD::Load(file, curWeight))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	for(i=0; i < nLODs; i++)
+ 	{
+ 		if(!m_LODs[i].Load(file, curWeight))
+-			return LTFALSE;
++			do { AVPFAIL(); return LTFALSE; } while(0);
+ 	}
+ 
+ 	return LTTRUE;
+@@ -354,11 +392,11 @@
+ 	uint32 i, nWeights;
+ 
+ 	if(file.ReadString(m_Name, sizeof(m_Name)) != LT_OK)
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	file >> nWeights;
+ 	if(!m_Weights.SetSize2(nWeights, m_pModel->GetAlloc()))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	for(i=0; i < nWeights; i++)
+ 		file >> m_Weights[i];
+@@ -377,7 +415,7 @@
+ 	char tempStr[4096];
+ 
+ 	if(file.ReadString(tempStr, sizeof(tempStr)) != LT_OK)
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	pStr = (char*)AddString(tempStr);
+ 	return LTTRUE;
+@@ -394,13 +432,21 @@
+ 	LTVector dims, trans;
+ 
+ 	if(!FindSection(file, "AnimBindings"))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	for(i=0; i < NumChildModels(); i++)
+ 	{
+ 		pInfo = GetChildModel(i);
+ 
+ 		file >> nAnimBindings;
++#if defined(AVP_XBOX360)
++		{
++			static int s_n;
++			if (s_n++ < 60)
++				avp360_trace("avp2: AnimBindings child %u/%u: bindings=%u numanims=%u\n", (unsigned)i,
++					(unsigned)NumChildModels(), (unsigned)nAnimBindings, (unsigned)NumAnims());
++		}
++#endif
+ 
+ 		// If the model stamp or the number of anims is wrong then the
+ 		// trees need to be marked as out of date.
+@@ -416,7 +462,7 @@
+ 		for(j=0; j < nAnimBindings; j++)
+ 		{
+ 			if(file.ReadString(animName, sizeof(animName)) != LT_OK)
+-				return LTFALSE;
++				do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 			file >> dims;
+ 			file >> trans;
+@@ -443,26 +489,26 @@
+ 	ModelSocket *pSocket;
+ 
+ 	if(!FindSection(file, "Sockets"))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	file >> nSockets;
+ 	if(!m_Sockets.SetSizeInit4(nSockets, LTNULL, GetAlloc()))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	for(i=0; i < nSockets; i++)
+ 	{
+ 		pSocket = LNew(GetAlloc(), ModelSocket);
+ 		if(!pSocket)
+-			return LTFALSE;
++			do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 		m_Sockets[i] = pSocket;
+ 
+ 		file >> pSocket->m_iNode;
+ 		if(pSocket->m_iNode >= NumNodes())
+-			return LTFALSE;
++			do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 		if(file.ReadString(pSocket->m_Name, sizeof(pSocket->m_Name)) != LT_OK)
+-			return LTFALSE;
++			do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 		file >> pSocket->m_Rot;
+ 		file >> pSocket->m_Pos;
+@@ -482,7 +528,7 @@
+ 
+ 	file >> nSets;
+ 	if(!m_WeightSets.SetSizeInit4(nSets, LTNULL, GetAlloc()))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	for(i=0; i < m_WeightSets.GetSize(); i++)
+ 	{
+@@ -490,7 +536,7 @@
+ 		if(!pSet || !pSet->Load(file))
+ 		{
+ 			DeleteAndClearArray2(m_WeightSets, GetAlloc());
+-			return LTFALSE;
++			do { AVPFAIL(); return LTFALSE; } while(0);
+ 		}
+ 	}
+ 
+@@ -563,6 +609,14 @@
+ 
+ 	Term(LTFALSE);
+ 	pFile = pRequest->m_pFile;
++#if defined(AVP_XBOX360)
++	{
++		static int s_n;
++		if (s_n++ < 60)
++			avp360_trace("avp2: Model::Load '%s' children=%d\n", pRequest->m_pFilename ? pRequest->m_pFilename : "(null)",
++				(int)pRequest->m_bLoadChildModels);
++	}
++#endif
+ 
+ 	// Header.
+ 	if(!LoadHeader(*pFile, allocs))
+@@ -583,7 +637,7 @@
+ 		*pFile >> reserved;
+ 
+ 	if(!m_LODDists.SetSize2(nLODDists, GetAlloc()))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	for(i=0; i < nLODDists; i++)
+ 		*pFile >> m_LODDists[i].m_Dist;
+@@ -869,7 +923,13 @@
+ 		goto Error;
+ 	}
+ 
++#if defined(AVP_XBOX360)
++	avp360_trace("avp2: Model::Load: nos prontos, ParseCommandString '%.40s'\n", m_CommandString ? m_CommandString : "");
++#endif
+ 	ParseCommandString();
++#if defined(AVP_XBOX360)
++	avp360_trace("avp2: Model::Load: parse ok\n");
++#endif
+ 	SetNodeParentOffsets();
+ 	return LT_OK;
+ 
+@@ -883,11 +943,11 @@
+ LTBOOL Model::LoadHeader(ILTStream &file, ModelAllocations &allocs)
+ {
+ 	if(!FindSection(file, "Header"))
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	file >> m_FileVersion;
+ 	if(m_FileVersion != 9 && m_FileVersion != 10 && m_FileVersion != 11 && m_FileVersion != 12)
+-		return LTFALSE;
++		do { AVPFAIL(); return LTFALSE; } while(0);
+ 
+ 	return allocs.Load(file) != 0;
+ }
+diff -ruN --binary '--exclude=.git' a/src/model/transformmaker.cpp b/src/model/transformmaker.cpp
+--- a/src/model/transformmaker.cpp	2026-11-05 12:25:15.923322796 -0300
++++ b/src/model/transformmaker.cpp	2026-11-26 16:06:17.653356200 -0300
+@@ -34,12 +34,24 @@
+ 
+ 
+ // FUNCTION: LITHTECH 0x0049c5f0
++#if defined(AVP_XBOX360)
++#include <stdio.h>
++static unsigned g_AvpRecurseCount;
++#endif
+ LTBOOL TransformMaker::SetupTransforms()
+ {
+ 	if(!SetupCall())
  		return LTFALSE;
-diff -ruN --binary a/src/server/game_serialize.cpp b/src/server/game_serialize.cpp
---- a/src/server/game_serialize.cpp	2026-11-05 15:19:12.290215029 -0300
-+++ b/src/server/game_serialize.cpp	2026-11-05 15:19:12.732274532 -0300
-@@ -1012,3 +1012,19 @@
+ 
++#if defined(AVP_XBOX360)
++	g_AvpRecurseCount = 0;
++#endif
+ 	Recurse(m_pModel->GetRootNode()->GetNodeIndex(), m_pStartMat);
++#if defined(AVP_XBOX360)
++	if (g_AvpRecurseCount > 100000)
++		fprintf(stderr, "avp2: TransformMaker: arvore de nos com ciclo (modelo '%s', %u nos) - cortado\n",
++			m_pModel->GetFilename() ? m_pModel->GetFilename() : "?", (unsigned)m_pModel->NumNodes());
++#endif
+ 	return LTTRUE;
+ }
+ 
+@@ -211,6 +223,10 @@
+ 
+ 	for(;;)
+ 	{
++#if defined(AVP_XBOX360)
++		if (++g_AvpRecurseCount > 100000)
++			return;	// avp360: protecao contra arvore de nos com ciclo
++#endif
+ 		pMyGlobal = &m_pOutput[iNode];
+ 
+ 		// Apply animation data (first one inits, the rest are blended in).
+diff -ruN --binary '--exclude=.git' a/src/server/game_serialize.cpp b/src/server/game_serialize.cpp
+--- a/src/server/game_serialize.cpp	2026-11-05 12:25:15.923322796 -0300
++++ b/src/server/game_serialize.cpp	2026-12-14 10:02:53.135019000 -0300
+@@ -165,7 +165,14 @@
+ 	// Save the portal states.
+ 	if (flags & SAVEOBJECTS_SAVEPORTALS)
+ 	{
++#if defined(AVP_XBOX360)
++		// avp360: WriteVal grava na ordem do processador e o RestoreObjects le com STREAM_READ (little-endian): no
++		// console o numero nunca batia e nenhum jogo salvo carregava. O mesmo valia para o GAMESERIALIZE_CRC abaixo.
++		uint32 nSaveModels = pServerMgr->m_World.m_WorldModels.GetSize();
++		STREAM_WRITE(nSaveModels);
++#else
+ 		pStream->WriteVal(pServerMgr->m_World.m_WorldModels.GetSize());
++#endif
+ 
+ 		for (i=0; i < pServerMgr->m_World.m_WorldModels.GetSize(); i++)
+ 		{
+@@ -198,6 +205,8 @@
+ 
+ 			STREAM_WRITE(bAnyMore);
+ 
++			strTemp[sizeof(strTemp)-1] = 0;
++
+ 			// It does the strncpy stuff here so the file doesn't become unreadable later
+ 			// if the string was too long for the read buffer.
+ 			strncpy(strTemp, pCurVar->pVarName, sizeof(strTemp)-1);
+@@ -379,7 +388,12 @@
+ 
+ 	pObj->sd->m_pObject->EngineMessageFn(MID_SAVEOBJECT, &cMsg, (float)dwParam);
+ 
++#if defined(AVP_XBOX360)
++	uint32 saveCRC = GAMESERIALIZE_CRC;
++	STREAM_WRITE(saveCRC);
++#else
+ 	pStream->WriteVal((uint32)GAMESERIALIZE_CRC);
++#endif
+ 
+ 	// Store the 'next object position' indicator.
+ 	curPos = pStream->GetPos();
+@@ -1012,3 +1026,21 @@
  	pStream->SeekTo(nextObjectPos);
  	return LT_OK;
  }
@@ -495,12 +2188,14 @@ diff -ruN --binary a/src/server/game_serialize.cpp b/src/server/game_serialize.c
 +
 +LTBOOL CLTMessage_Stream::IsInvalid()
 +{
-+	return m_pStream == LTNULL;
++	// O CServerSerializeHelper usa esta resposta para saber que a mensagem e um jogo salvo e gravar os objetos pelo
++	// serialize ID (ver sserializehelper.h). Com LTFALSE os objetos voltavam apontando para outros objetos.
++	return LTTRUE;
 +}
 +#endif
-diff -ruN --binary a/src/server/s_client.cpp b/src/server/s_client.cpp
---- a/src/server/s_client.cpp	2026-11-05 15:19:12.290350069 -0300
-+++ b/src/server/s_client.cpp	2026-11-05 15:19:12.734827592 -0300
+diff -ruN --binary '--exclude=.git' a/src/server/s_client.cpp b/src/server/s_client.cpp
+--- a/src/server/s_client.cpp	2026-11-05 12:25:15.923322796 -0300
++++ b/src/server/s_client.cpp	2026-11-04 15:43:07.866168300 -0300
 @@ -1154,7 +1154,11 @@
  
  	if (g_CV_DelimitPackets)
@@ -513,9 +2208,109 @@ diff -ruN --binary a/src/server/s_client.cpp b/src/server/s_client.cpp
  	}
  }
  
-diff -ruN --binary a/src/server/servermgr.cpp b/src/server/servermgr.cpp
---- a/src/server/servermgr.cpp	2026-11-05 15:19:12.288202777 -0300
-+++ b/src/server/servermgr.cpp	2026-11-05 15:19:12.730056956 -0300
+diff -ruN --binary '--exclude=.git' a/src/server/serverde_impl.cpp b/src/server/serverde_impl.cpp
+--- a/src/server/serverde_impl.cpp	2026-11-05 12:25:15.923322796 -0300
++++ b/src/server/serverde_impl.cpp	2026-12-14 10:02:53.139019100 -0300
+@@ -35,6 +35,9 @@
+ };
+ 
+ ILTStream*	streamsim_Open(const char *pFilename, const char *pAccess);
++ILTStream*	streamsim_MemStreamFromFile(char *pFilename);
++ILTStream*	streamsim_OpenSaveStream();
++LTBOOL		streamsim_CommitSaveStream(ILTStream *pStream, const char *pFilename);
+ LTRESULT	sm_SetPortalFlags(CServerMgr *pServerMgr, const char *pPortalName, uint32 flags);
+ LTBOOL		ServerIntersectSegment(IntersectQuery *pQuery, IntersectInfo *pInfo);
+ 
+@@ -2275,6 +2278,20 @@
+ // FUNCTION: LITHTECH 0x0047e330
+ LTRESULT si_SaveObjects(char *pszSaveFileName, ObjectList *pList, uint32 dwParam, uint32 flags)
+ {
++#if defined(AVP_XBOX360)
++	// avp360: monta o arquivo na memoria (a gravacao volta para tras duas vezes por objeto, milhares de acessos
++	// pequenos no pendrive) e so troca o arquivo antigo quando o novo esta inteiro no disco.
++	ILTStream *pStream = streamsim_OpenSaveStream();
++	if (!pStream)
++		RETURN_ERROR(2, ILTPhysics::SaveObjects, LT_ERROR);
++
++	sm_SaveObjects(g_pServerMgr, pStream, pList, dwParam, flags);
++	LTBOOL bSaved = streamsim_CommitSaveStream(pStream, pszSaveFileName);
++	pStream->Release();
++	if (!bSaved)
++		RETURN_ERROR(2, ILTPhysics::SaveObjects, LT_ERROR);
++	return LT_OK;
++#else
+ 	ILTStream *pStream = streamsim_Open(pszSaveFileName, "wb");
+ 	if (!pStream)
+ 		RETURN_ERROR(2, ILTPhysics::SaveObjects, LT_ERROR);
+@@ -2282,12 +2299,17 @@
+ 	sm_SaveObjects(g_pServerMgr, pStream, pList, dwParam, flags);
+ 	pStream->Release();
+ 	return LT_OK;
++#endif
+ }
+ 
+ // FUNCTION: LITHTECH 0x0047e3b0
+ LTRESULT si_RestoreObjects(char *pszRestoreFileName, uint32 dwParam, uint32 flags)
+ {
++#if defined(AVP_XBOX360)
++	ILTStream *pStream = streamsim_MemStreamFromFile(pszRestoreFileName);
++#else
+ 	ILTStream *pStream = streamsim_Open(pszRestoreFileName, "rb");
++#endif
+ 	if (!pStream)
+ 		RETURN_ERROR(2, ILTPhysics::RestoreObjects, LT_ERROR);
+ 
+diff -ruN --binary '--exclude=.git' a/src/server/server_extradata.cpp b/src/server/server_extradata.cpp
+--- a/src/server/server_extradata.cpp	2026-11-05 12:25:15.923322796 -0300
++++ b/src/server/server_extradata.cpp	2026-12-14 10:33:05.345728100 -0300
+@@ -51,7 +51,30 @@
+ 
+ // The leech the server puts on the models it loads: sm_OnModelUnload drops them from the cache.
+ // GLOBAL: LITHTECH 0x004d5a30
++#if defined(AVP_XBOX360)
++// avp360: a sanguessuga do servidor tira o modelo do cache (m_hModelTable) quando ele e destruido (NEXUS_NEXUSDESTROY),
++// como o original. Sem isso o cache ficava com ponteiros soltos e FreeUnusedModels apagava o modelo duas vezes.
++static LTRESULT ServerModelLeechFn(Nexus *, Leech *pLeech, int msg, void *)
++{
++	if (msg == NEXUS_NEXUSDESTROY && pLeech->m_pUserData)
++	{
++		ModelUnloadRequest *pReq = (ModelUnloadRequest *)pLeech->m_pUserData;
++		pLeech->m_pUserData = LTNULL;
++		const char *pName = pReq->m_pModel ? pReq->m_pModel->GetFilename() : LTNULL;
++		if (pName && pReq->m_pServerMgr && pReq->m_pServerMgr->m_hModelTable)
++		{
++			HHashElement *hEl = hs_FindElement(pReq->m_pServerMgr->m_hModelTable, (void *)pName, strlen(pName));
++			if (hEl && hs_GetElementUserData(hEl) == pReq->m_pModel)
++				hs_RemoveElement(pReq->m_pServerMgr->m_hModelTable, hEl);
++		}
++		delete pReq;
++	}
++	return LT_OK;
++}
++LeechDef g_ServerModelLeechDef = { ServerModelLeechFn, LTNULL };
++#else
+ extern LeechDef g_ServerModelLeechDef;
++#endif
+ 
+ // Loads a child model (the model's path is the parent's directory).
+ // Remaining diff (15 aligned): the success path returns the eax of the se_LoadChildModels test (no xor eax,eax), and
+@@ -196,6 +219,13 @@
+ 	}
+ 
+ 	dResult = pModel->InitAllocations(*request.m_pFile, &g_DefAlloc);
++#if defined(AVP_XBOX360)
++	{
++		static int s_n;
++		if (s_n++ < 200 || dResult != LT_OK)
++			avp360_trace("avp2: se_LoadModelData '%s' alloc=%d\n", pFilename, (int)dResult);
++	}
++#endif
+ 	if (dResult == LT_OK)
+ 	{
+ 		childInfo.m_pServerMgr = pServerMgr;
+diff -ruN --binary '--exclude=.git' a/src/server/servermgr.cpp b/src/server/servermgr.cpp
+--- a/src/server/servermgr.cpp	2026-11-05 12:25:15.923322796 -0300
++++ b/src/server/servermgr.cpp	2026-12-14 10:33:05.342729100 -0300
 @@ -31,8 +31,11 @@
  #include "s_client.h"
  #include "server_extradata.h"
@@ -551,7 +2346,21 @@ diff -ruN --binary a/src/server/servermgr.cpp b/src/server/servermgr.cpp
  
  
  // ----------------------------------------------------------------------- //
-@@ -3050,6 +3060,13 @@
+@@ -2568,7 +2578,13 @@
+ 			DEBUG_PRINT(3, ("Removing model from resource list: %s\n", pModel->GetFilename()));
+ 
+ 			hs_RemoveElement(m_hModelTable, hElement);
++#if defined(AVP_XBOX360)
++			avp360_trace("avp2: FreeUnusedModels: Delete %p vtbl=%p\n", (void *)pModel, *(void **)pModel);
++#endif
+ 			pModel->Delete();
++#if defined(AVP_XBOX360)
++			avp360_trace("avp2: FreeUnusedModels: Delete ok\n");
++#endif
+ 		}
+ 	}
+ 
+@@ -3050,6 +3066,13 @@
  // FUNCTION: LITHTECH 0x00487010
  void CServerMgr::OnPeerToPeerAuthPacket(Client *pClient, CPacket *pPacket)
  {
@@ -565,7 +2374,7 @@ diff -ruN --binary a/src/server/servermgr.cpp b/src/server/servermgr.cpp
  	PeerAuthServer authServer;
  	char buf[512];
  	uint32 len;
-@@ -3095,6 +3112,7 @@
+@@ -3095,6 +3118,7 @@
  		cPacket->m_Data[0] = SMSG_PEERAUTH;
  		m_NetMgr.SendPacket(cPacket, pClient->m_ConnectionID, MESSAGE_GUARANTEED);
  	}
@@ -573,9 +2382,9 @@ diff -ruN --binary a/src/server/servermgr.cpp b/src/server/servermgr.cpp
  }
  
  // Template code the peer auth leaves behind.
-diff -ruN --binary a/src/server/s_object.cpp b/src/server/s_object.cpp
---- a/src/server/s_object.cpp	2026-11-05 15:19:12.288765608 -0300
-+++ b/src/server/s_object.cpp	2026-11-05 15:19:12.736936182 -0300
+diff -ruN --binary '--exclude=.git' a/src/server/s_object.cpp b/src/server/s_object.cpp
+--- a/src/server/s_object.cpp	2026-11-05 12:25:15.923322796 -0300
++++ b/src/server/s_object.cpp	2026-11-05 09:59:26.803127600 -0300
 @@ -462,6 +462,9 @@
  			else
  			{
@@ -586,9 +2395,9 @@ diff -ruN --binary a/src/server/s_object.cpp b/src/server/s_object.cpp
  			}
  
  			pProp->m_pNext = g_pServerMgr->m_pCurProps;
-diff -ruN --binary a/src/shared/collision.cpp b/src/shared/collision.cpp
---- a/src/shared/collision.cpp	2026-11-05 15:19:12.296008008 -0300
-+++ b/src/shared/collision.cpp	2026-11-05 15:19:12.527430091 -0300
+diff -ruN --binary '--exclude=.git' a/src/shared/collision.cpp b/src/shared/collision.cpp
+--- a/src/shared/collision.cpp	2026-11-05 12:25:15.923322796 -0300
++++ b/src/shared/collision.cpp	2026-11-05 08:26:29.123109000 -0300
 @@ -110,6 +110,12 @@
  // The radius of the moving box (from its dims).
  // GLOBAL: LITHTECH 0x004e0494
@@ -602,9 +2411,9 @@ diff -ruN --binary a/src/shared/collision.cpp b/src/shared/collision.cpp
  
  // Profiling.
  // GLOBAL: LITHTECH 0x004e24ac
-diff -ruN --binary a/src/shared/dtxmgr.cpp b/src/shared/dtxmgr.cpp
---- a/src/shared/dtxmgr.cpp	2026-11-05 15:19:12.294558716 -0300
-+++ b/src/shared/dtxmgr.cpp	2026-11-05 15:19:12.495346214 -0300
+diff -ruN --binary '--exclude=.git' a/src/shared/dtxmgr.cpp b/src/shared/dtxmgr.cpp
+--- a/src/shared/dtxmgr.cpp	2026-11-05 12:25:15.923322796 -0300
++++ b/src/shared/dtxmgr.cpp	2026-11-05 10:01:27.179936000 -0300
 @@ -191,6 +191,17 @@
  	uint32 y, size;
  
@@ -660,9 +2469,9 @@ diff -ruN --binary a/src/shared/dtxmgr.cpp b/src/shared/dtxmgr.cpp
  				pSection = (DtxSection*)dalloc((sizeof(DtxSection)-1) + sectionHeader.m_DataLen);
  				memcpy(&pSection->m_Header, &sectionHeader, sizeof(pSection->m_Header));
  				pStream->Read(pSection->m_Data, sectionHeader.m_DataLen);
-diff -ruN --binary a/src/shared/lmessage.cpp b/src/shared/lmessage.cpp
---- a/src/shared/lmessage.cpp	2026-11-05 15:19:12.297394833 -0300
-+++ b/src/shared/lmessage.cpp	2026-11-05 15:19:12.447496840 -0300
+diff -ruN --binary '--exclude=.git' a/src/shared/lmessage.cpp b/src/shared/lmessage.cpp
+--- a/src/shared/lmessage.cpp	2026-11-05 12:25:15.923322796 -0300
++++ b/src/shared/lmessage.cpp	2026-11-04 16:46:00.857656700 -0300
 @@ -480,6 +480,14 @@
  	return LT_OK;
  }
@@ -678,9 +2487,37 @@ diff -ruN --binary a/src/shared/lmessage.cpp b/src/shared/lmessage.cpp
  // FUNCTION: LITHTECH 0x00446100
  LTRESULT LMessageImpl::GetStatus(uint32 &flags)
  {
-diff -ruN --binary a/src/shared/pixelformat.cpp b/src/shared/pixelformat.cpp
---- a/src/shared/pixelformat.cpp	2026-11-05 15:19:12.293917304 -0300
-+++ b/src/shared/pixelformat.cpp	2026-11-05 15:19:12.516703195 -0300
+diff -ruN --binary '--exclude=.git' a/src/shared/moveobject.cpp b/src/shared/moveobject.cpp
+--- a/src/shared/moveobject.cpp	2026-11-05 12:25:15.926148835 -0300
++++ b/src/shared/moveobject.cpp	2026-12-21 16:48:46.672690100 -0300
+@@ -1547,6 +1547,19 @@
+ 	if(!bPushAway && bTestWorldModel)
+ 		bPushAway = IsSolidWorld(pTestObj);
+ 
++#if defined(AVP_XBOX360)
++	// BSP collision already sweeps the complete movement. Sampling only the
++	// blocker's box planes can miss a thin or rotated moving world model.
++	if(bPushAway && (bWorldModel || bTestWorldModel))
++	{
++		bStopped = DoSolidWMCollision(pState, pTestObj,
++			*(LTVector*)pState->m_pStartPos, pState->m_vDestPos, LTTRUE, bCollide);
++		if(bStopped)
++			pState->m_pObj->SetPos(pState->m_vDestPos);
++		return bStopped;
++	}
++#endif
++
+ 	// If it moves further than its size, check along the whole movement so it can't tunnel.
+ 	if(pState->m_pObj->m_Dims.x < fabs(pState->m_vDeltaPos.x) ||
+ 		pState->m_pObj->m_Dims.y < fabs(pState->m_vDeltaPos.y) ||
+@@ -2125,3 +2138,4 @@
+ 	rRot = pParent->m_Rotation * pAttachment->m_Offset.m_Rot;
+ }
+ 
++
+diff -ruN --binary '--exclude=.git' a/src/shared/pixelformat.cpp b/src/shared/pixelformat.cpp
+--- a/src/shared/pixelformat.cpp	2026-11-05 12:25:15.926148835 -0300
++++ b/src/shared/pixelformat.cpp	2026-11-05 10:01:14.317057300 -0300
 @@ -2,6 +2,9 @@
  // Talon differences: FMConvertRequest::m_Flags (CONVERT_OR) instead of a transparent color,
  // no 24-bit format, no m_nBPP (byte sizes come from tables), out-of-line PFormat accessors.
@@ -735,9 +2572,9 @@ diff -ruN --binary a/src/shared/pixelformat.cpp b/src/shared/pixelformat.cpp
  					DECODE_ALPHA_2ROWS();
  				}
  			}
-diff -ruN --binary a/src/shared/rotation_stream.cpp b/src/shared/rotation_stream.cpp
---- a/src/shared/rotation_stream.cpp	2026-11-05 15:19:12.299017380 -0300
-+++ b/src/shared/rotation_stream.cpp	2026-11-05 15:19:12.529878366 -0300
+diff -ruN --binary '--exclude=.git' a/src/shared/rotation_stream.cpp b/src/shared/rotation_stream.cpp
+--- a/src/shared/rotation_stream.cpp	2026-11-05 12:25:15.926148835 -0300
++++ b/src/shared/rotation_stream.cpp	2026-11-05 09:53:03.690000000 -0300
 @@ -9,4 +9,7 @@
  	pStream->Read(&rot.m_Quat[1], sizeof(float));
  	pStream->Read(&rot.m_Quat[2], sizeof(float));
@@ -746,9 +2583,196 @@ diff -ruN --binary a/src/shared/rotation_stream.cpp b/src/shared/rotation_stream
 +	avp360_FixEndian(rot.m_Quat);	// avp360: arquivos little-endian
 +#endif
  }
-diff -ruN --binary a/src/sound/wave.cpp b/src/sound/wave.cpp
---- a/src/sound/wave.cpp	2026-11-05 15:19:12.300574613 -0300
-+++ b/src/sound/wave.cpp	2026-11-05 15:19:12.406843399 -0300
+diff -ruN --binary '--exclude=.git' a/src/sound/soundbuffer.cpp b/src/sound/soundbuffer.cpp
+--- a/src/sound/soundbuffer.cpp	2026-11-05 12:24:15.165834531 -0300
++++ b/src/sound/soundbuffer.cpp	2026-12-14 10:48:58.296095900 -0300
+@@ -10,6 +10,17 @@
+ #include "iltstream.h"
+ 
+ 
++#if defined(AVP_XBOX360)
++// The PC build keeps every sound a level lists in memory (225 MB in the first marine mission) and lets Windows page it
++// out; the console has 512 MB and no page file. Long sounds, and any past the budget, are streamed: the game thread
++// never waits for the disk to play them.
++enum
++{
++	XSOUND_STREAM_BYTES = 128 * 1024,
++	XSOUND_BUDGET_BYTES = 48 * 1024 * 1024,
++};
++#endif
++
+ // Inline in the header in Talon; never inlined by the original.
+ // FUNCTION: LITHTECH 0x0048f250
+ CSoundBuffer::CSoundBuffer()
+@@ -236,6 +247,12 @@
+ 		m_dwLoopPoints[1] = m_dwDuration;
+ 	}
+ 
++#if defined(AVP_XBOX360)
++	if (m_WaveHeader.m_WaveFormat.wFormatTag == WAVE_FORMAT_PCM && !m_WaveHeader.m_CuePoint.m_bValid &&
++		(m_WaveHeader.m_dwDataSize >= XSOUND_STREAM_BYTES ||
++		g_dwSoundMemory + m_WaveHeader.m_dwDataSize > XSOUND_BUDGET_BYTES))
++		m_WaveHeader.m_lith.m_dwSoundBufferFlags |= SOUNDBUFFERFLAG_STREAM;
++#endif
+ 	// Do non-streaming stuff.
+ 	if (!(GetSoundBufferFlags() & SOUNDBUFFERFLAG_STREAM))
+ 	{
+@@ -244,6 +261,13 @@
+ 		AIL_lock();
+ 		m_pFileData = (uint8*)AIL_mem_alloc_lock(m_dwFileSize);
+ 		AIL_unlock();
++#if defined(AVP_XBOX360)
++		if (!m_pFileData)
++		{
++			pFileStream->Release();
++			return LT_ERROR;
++		}
++#endif
+ 		pFileStream->Read(m_pFileData, m_dwFileSize);
+ 
+ 		// Close the file
+@@ -443,6 +467,12 @@
+ 	}
+ 	dl_InitList(&m_InstanceList);
+ 
++#if defined(AVP_XBOX360)
++	// A free 3D sample remembers its last buffer and skips its setup when the buffer comes back: after a reload it would
++	// play the freed data.
++	GetClientILTSoundMgrImpl()->ForgetSampleBuffer(*this);
++#endif
++
+ 	if (m_pDecompressedSoundBuffer)
+ 	{
+ 		GetClientILTSoundMgrImpl()->GetSoundBufferBank().Free(m_pDecompressedSoundBuffer);
+@@ -483,11 +513,19 @@
+ LTRESULT CSoundBuffer::AddInstance(CSoundInstance &soundInstance)
+ {
+ 	// Load the buffer back up if it was unloaded
++#if defined(AVP_XBOX360)
++	if (!m_pFileData && m_pFileIdent && !(GetSoundBufferFlags() & SOUNDBUFFERFLAG_STREAM))
++	{
++		if (Reload() != LT_OK)
++			return LT_ERROR;
++	}
++#else
+ 	if (!m_pFileData && m_pFileIdent)
+ 	{
+ 		if (Reload() != LT_OK)
+ 			return LT_ERROR;
+ 	}
++#endif
+ 
+ 	// If the buffer is compressed and it should be decompressed at start, then do it.
+ 	if (IsCompressed() && !(GetSoundBufferFlags() & SOUNDBUFFERFLAG_STREAM) &&
+@@ -579,7 +617,11 @@
+ 				continue;
+ 
+ 			// If the other instance doesn't have a sample, then it's not playing
+-			if (!pSoundInstance->GetSample() && !pSoundInstance->Get3DSample())
++			if (!pSoundInstance->GetSample() && !pSoundInstance->Get3DSample()
++#if defined(AVP_XBOX360)
++				&& !pSoundInstance->GetStream()
++#endif
++				)
+ 				continue;
+ 
+ 			// Check if the other instance has a timer close to this one, and is higher in priority
+diff -ruN --binary '--exclude=.git' a/src/sound/soundinstance.cpp b/src/sound/soundinstance.cpp
+--- a/src/sound/soundinstance.cpp	2026-11-05 12:25:15.926148835 -0300
++++ b/src/sound/soundinstance.cpp	2026-12-14 10:33:05.393834500 -0300
+@@ -15,6 +15,10 @@
+ #include "soundbuffer.h"
+ 
+ 
++#if defined(AVP_XBOX360)
++HSTREAM avp360_open_pcm_stream(HANDLE h, U32 dataOff, U32 dataLen, int channels, int bits, U32 rate);	// mss_xbox.cpp
++#endif
++
+ // When cleared, filtered samples are muted and left looping on their tail instead of being stopped.
+ // An engine variable: defined in engine_vars.cpp (its .data block, listed in g_LTEngineVars).
+ extern LTBOOL g_bStopFilteredSamples;
+@@ -573,6 +577,19 @@
+ 		if (m_hStreamFile == INVALID_HANDLE_VALUE)
+ 			return LT_ERROR;
+ 
++#if defined(AVP_XBOX360)
++		{
++			// The buffer already parsed the header: the reader thread does all the disk work, and owns the handle.
++			CWaveHeader &header = m_pSoundBuffer->GetWaveHeader(LTFALSE);
++			m_hStream = avp360_open_pcm_stream(m_hStreamFile, nFilePos + header.m_dwDataPos, header.m_dwDataSize,
++				header.m_WaveFormat.nChannels, header.m_WaveFormat.wBitsPerSample, header.m_WaveFormat.nSamplesPerSec);
++			if (!m_hStream)
++				CloseHandle(m_hStreamFile);
++			m_hStreamFile = INVALID_HANDLE_VALUE;
++			if (!m_hStream)
++				return LT_ERROR;
++		}
++#else
+ 		if (nFilePos)
+ 		{
+ 			if (SetFilePointer(m_hStreamFile, nFilePos, NULL, FILE_BEGIN) == 0xFFFFFFFF)
+@@ -596,6 +613,7 @@
+ 			m_hStreamFile = INVALID_HANDLE_VALUE;
+ 			return LT_ERROR;
+ 		}
++#endif
+ 	}
+ 
+ 	AIL_lock();
+diff -ruN --binary '--exclude=.git' a/src/sound/soundmgr.cpp b/src/sound/soundmgr.cpp
+--- a/src/sound/soundmgr.cpp	2026-11-05 12:25:15.926148835 -0300
++++ b/src/sound/soundmgr.cpp	2026-12-14 10:33:05.416218500 -0300
+@@ -790,6 +790,47 @@
+ 	return pSoundBuffer;
+ }
+ 
++#if defined(AVP_XBOX360)
++void CSoundMgr::ForgetSampleBuffer(CSoundBuffer &soundBuffer)
++{
++	if (!m_bValid)
++		return;
++	AIL_lock();
++	for (LTLink *pCur = m_3DFreeSampleList.m_Head.m_pNext; pCur != &m_3DFreeSampleList.m_Head; pCur = pCur->m_pNext)
++	{
++		CSample *pSample = (CSample *)pCur->m_pData;
++		if (pSample && pSample->m_h3DSample &&
++			(CSoundBuffer *)AIL_3D_user_data(pSample->m_h3DSample, SAMPLE_BUFFER) == &soundBuffer)
++			AIL_set_3D_user_data(pSample->m_h3DSample, SAMPLE_BUFFER, 0);
++	}
++	AIL_unlock();
++}
++
++// Out of memory: drop the data of sounds nobody is playing. They load again when played (CSoundBuffer::AddInstance).
++uint32 CSoundMgr::ReleaseIdleBuffers(uint32 nBytes)
++{
++	uint32 nFreed = 0;
++	if (!m_bValid)
++		return 0;
++	for (LTLink *pCur = m_SoundBufferList.m_Head.m_pNext; pCur != &m_SoundBufferList.m_Head && nFreed < nBytes;
++		pCur = pCur->m_pNext)
++	{
++		CSoundBuffer *pBuffer = (CSoundBuffer *)pCur->m_pData;
++		if (!pBuffer || !pBuffer->GetFileData(LTFALSE) || pBuffer->GetInstanceList()->m_nElements)
++			continue;
++		nFreed += pBuffer->GetFileDataLen(LTFALSE);
++		pBuffer->Unload();
++	}
++	return nFreed;
++}
++
++extern "C" unsigned avp360_release_sounds(unsigned nBytes)
++{
++	CSoundMgr *pMgr = g_pClientMgr ? GetClientILTSoundMgrImpl() : LTNULL;
++	return pMgr ? pMgr->ReleaseIdleBuffers(nBytes) : 0;
++}
++#endif
++
+ // FUNCTION: LITHTECH 0x00493950
+ LTRESULT CSoundMgr::RemoveBuffer(CSoundBuffer &soundBuffer)
+ {
+diff -ruN --binary '--exclude=.git' a/src/sound/wave.cpp b/src/sound/wave.cpp
+--- a/src/sound/wave.cpp	2026-11-05 12:24:15.165834531 -0300
++++ b/src/sound/wave.cpp	2026-11-05 10:11:13.683831700 -0300
 @@ -4,6 +4,13 @@
  #include "wave.h"
  #include "iltstream.h"
@@ -847,9 +2871,9 @@ diff -ruN --binary a/src/sound/wave.cpp b/src/sound/wave.cpp
  				if (!ReadChunk(inStream, dwType, dwLength, dwForm, waveHeader))
  					break;
  			}
-diff -ruN --binary a/src/world/de_mainworld.cpp b/src/world/de_mainworld.cpp
---- a/src/world/de_mainworld.cpp	2026-11-05 15:19:12.300773982 -0300
-+++ b/src/world/de_mainworld.cpp	2026-11-05 15:19:12.436547126 -0300
+diff -ruN --binary '--exclude=.git' a/src/world/de_mainworld.cpp b/src/world/de_mainworld.cpp
+--- a/src/world/de_mainworld.cpp	2026-11-05 12:25:15.926148835 -0300
++++ b/src/world/de_mainworld.cpp	2026-12-14 11:06:27.015869600 -0300
 @@ -790,6 +790,11 @@
  		{
  			pStream->Read(&pLeaf->m_Polies[k], 2);

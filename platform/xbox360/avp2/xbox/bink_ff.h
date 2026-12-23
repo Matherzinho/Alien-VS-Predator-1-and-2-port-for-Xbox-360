@@ -13,8 +13,13 @@ typedef struct BinkFF BinkFF;
 /* Opens a .bik file (POSIX-style path as the xsdk libc takes it). NULL if it can't be opened or decoded. */
 BinkFF *binkff_open(const char *path, int with_audio);
 void binkff_info(const BinkFF *b, uint32_t *width, uint32_t *height, uint32_t *frames, double *fps);
-/* Decodes the next video frame into dst (X8R8G8B8 as native uint32, pitch in bytes). 1 = a frame, 0 = end. */
-int binkff_next_frame(BinkFF *b, uint32_t *dst, int pitch);
+/* O quadro pronto mais novo com numero <= due, ou NULL se nao ha novidade. Depois de copiar: binkff_release. */
+const uint32_t *binkff_show(BinkFF *b, uint32_t due, uint32_t *num);
+void binkff_release(BinkFF *b);
+/* Solta o som: chamar ao mostrar o primeiro quadro. */
+void binkff_play_audio(BinkFF *b);
+int binkff_finished(const BinkFF *b);
+uint32_t binkff_skipped(const BinkFF *b);
 void binkff_close(BinkFF *b);
 
 /* Mixer side (audio thread): adds the playing movie's sound to left/right (48 kHz). */

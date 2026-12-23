@@ -13,6 +13,7 @@
 #include <math.h>
 #include "d3d.h"
 #include "xdev.h"
+#include "fast_stage.h"
 
 // GUIDs: so precisam ser distintos (o d3d.ren so os compara com os que recebe daqui).
 const GUID IID_IDirectDraw4 = { 0x9c59509a, 0x39bd, 0x11d1, { 0x8c, 0x4a, 0x00, 0xc0, 0x4f, 0xd9, 0x30, 0xc5 } };
@@ -67,9 +68,7 @@ static inline uint32_t expand(uint32_t v, uint32_t mask)
 {
 	if (!mask)
 		return 0;
-	uint32_t shift = 0;
-	while (!((mask >> shift) & 1))
-		shift++;
+	const uint32_t shift = (uint32_t)__builtin_ctz(mask);
 	uint32_t m = mask >> shift;
 	return ((v & mask) >> shift) * 255u / m;
 }
@@ -109,8 +108,14 @@ static void clear_target(const RECT *rect, DWORD color, bool doColor, bool doDep
 	DWORD stencil);
 static void present_frame();
 
+// Muda quando alguma superficie muda ou morre: enquanto for o mesmo, o estado montado para o ultimo desenho ainda vale.
+static uint32_t g_SurfaceSerial = 1;
+
+#include "surface_copy.h"
+
 struct XSurface : IDirectDrawSurface7
 {
+	void MarkDirty() { m_bDirty = true; g_SurfaceSerial++; }
 	COM_REFCOUNT()
 	SurfKind m_Kind;
 	DWORD m_Width, m_Height, m_Caps, m_Caps2;
@@ -126,13 +131,14 @@ struct XSurface : IDirectDrawSurface7
 	DDCOLORKEY m_Key;
 	DWORD m_Priority, m_LOD;
 	// Copia na GPU (texturas e superficies desenhadas no alvo).
-	uint32_t m_GpuTex;
+	uint32_t m_GpuTex, m_Native;	// formato com que subiu (Native16)
 	bool m_bDirty;
+	bool m_LockReadOnly;
 	XGamma *m_pGamma;
 
 	XSurface() : m_Ref(1), m_Kind(SK_PLAIN), m_Width(0), m_Height(0), m_Caps(0), m_Caps2(0), m_Bits(NULL), m_Pitch(0),
 		m_Bytes(0), m_pNextMip(NULL), m_pBack(NULL), m_pZ(NULL), m_bOwnedByParent(false), m_bHasKey(false),
-		m_Priority(0), m_LOD(0), m_GpuTex(0), m_bDirty(true), m_pGamma(NULL)
+		m_Priority(0), m_LOD(0), m_GpuTex(0), m_Native(0), m_bDirty(true), m_LockReadOnly(false), m_pGamma(NULL)
 	{
 		memset(&m_PF, 0, sizeof m_PF);
 		memset(&m_Key, 0, sizeof m_Key);
@@ -140,6 +146,7 @@ struct XSurface : IDirectDrawSurface7
 
 	~XSurface()
 	{
+		g_SurfaceSerial++;
 		if (m_pNextMip)
 		{
 			m_pNextMip->m_bOwnedByParent = false;
@@ -170,6 +177,14 @@ struct XSurface : IDirectDrawSurface7
 			m_Pitch = (LONG)(((m_Width * bpp / 8) + 3) & ~3u);
 			m_Bytes = (uint32_t)m_Pitch * m_Height;
 		}
+		// A tela e o back buffer vivem na eDRAM: a copia em memoria (3,6 MB cada) so se alguem travar (Lock).
+		if (m_Kind == SK_PRIMARY || m_Kind == SK_TARGET)
+			return true;
+		return AllocateBits();
+	}
+
+	bool AllocateBits()
+	{
 		m_Bits = (uint8_t *)calloc(1, m_Bytes ? m_Bytes : 4);
 		return m_Bits != NULL;
 	}
@@ -277,9 +292,12 @@ struct XSurface : IDirectDrawSurface7
 	HRESULT IsLost() { return DD_OK; }
 	HRESULT Restore() { return DD_OK; }
 
-	HRESULT Lock(LPRECT rect, LPDDSURFACEDESC2 d, DWORD, HANDLE)
+	HRESULT Lock(LPRECT rect, LPDDSURFACEDESC2 d, DWORD flags, HANDLE)
 	{
-		if (!m_Bits)
+		if (!d || (rect && (rect->left < 0 || rect->top < 0 || rect->right > (LONG)m_Width ||
+			rect->bottom > (LONG)m_Height || rect->right <= rect->left || rect->bottom <= rect->top)))
+			return DDERR_INVALIDPARAMS;
+		if (!m_Bits && !(m_Bytes && AllocateBits()))
 			return DDERR_CANTLOCKSURFACE;
 		if (m_Kind == SK_TARGET)
 		{
@@ -293,12 +311,14 @@ struct XSurface : IDirectDrawSurface7
 		if (rect && !IsCompressed())
 			p += rect->top * m_Pitch + rect->left * (m_PF.dwRGBBitCount / 8);
 		d->lpSurface = p;
+		m_LockReadOnly = (flags & DDLOCK_READONLY) != 0;
 		return DD_OK;
 	}
 
 	HRESULT Unlock(LPRECT)
 	{
-		m_bDirty = true;
+		if (!m_LockReadOnly) MarkDirty();
+		m_LockReadOnly = false;
 		return DD_OK;
 	}
 
@@ -308,10 +328,13 @@ struct XSurface : IDirectDrawSurface7
 	{
 		if (!(flags & DDCKEY_SRCBLT))
 			return DD_OK;
+		if (m_bHasKey == (key != NULL) && (!key || (m_Key.dwColorSpaceLowValue == key->dwColorSpaceLowValue &&
+			m_Key.dwColorSpaceHighValue == key->dwColorSpaceHighValue)))
+			return DD_OK;
 		m_bHasKey = key != NULL;
 		if (key)
 			m_Key = *key;
-		m_bDirty = true;
+		MarkDirty();
 		return DD_OK;
 	}
 
@@ -338,6 +361,7 @@ struct XSurface : IDirectDrawSurface7
 		if (y0 < 0) y0 = 0;
 		if (x1 > (LONG)m_Width) x1 = m_Width;
 		if (y1 > (LONG)m_Height) y1 = m_Height;
+		if (x0 >= x1 || y0 >= y1) return;
 		uint32_t bpp = m_PF.dwRGBBitCount / 8;
 		for (LONG y = y0; y < y1; y++)
 		{
@@ -349,7 +373,7 @@ struct XSurface : IDirectDrawSurface7
 				else *row = (uint8_t)color;
 			}
 		}
-		m_bDirty = true;
+		MarkDirty();
 	}
 
 	// Copia de memoria para memoria (mesmo formato; esticando por amostragem quando os tamanhos diferem).
@@ -361,7 +385,7 @@ struct XSurface : IDirectDrawSurface7
 		{
 			if (src->m_Bytes == m_Bytes && !sr && !dr)
 				memcpy(m_Bits, src->m_Bits, m_Bytes);
-			m_bDirty = true;
+			MarkDirty();
 			return;
 		}
 		RECT s = sr ? *sr : RECT{ 0, 0, (LONG)src->m_Width, (LONG)src->m_Height };
@@ -372,6 +396,13 @@ struct XSurface : IDirectDrawSurface7
 		LONG dw = d.right - d.left, dh = d.bottom - d.top, sw = s.right - s.left, sh = s.bottom - s.top;
 		if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0)
 			return;
+		if (!key && dw == sw && dh == sh)
+		{
+			if (xsurface_copy_rows(m_Bits, m_Width, m_Height, m_Pitch, src->m_Bits, src->m_Width,
+				src->m_Height, src->m_Pitch, bpp, s, d))
+				MarkDirty();
+			return;
+		}
 		for (LONG y = 0; y < dh; y++)
 		{
 			LONG dy = d.top + y, sy = s.top + y * sh / dh;
@@ -390,7 +421,7 @@ struct XSurface : IDirectDrawSurface7
 				memcpy(dp, sp, bpp);
 			}
 		}
-		m_bDirty = true;
+		MarkDirty();
 	}
 
 	HRESULT Blt(LPRECT dst, LPDIRECTDRAWSURFACE7 srcI, LPRECT srcRect, DWORD flags, LPDDBLTFX fx)
@@ -438,33 +469,63 @@ struct XSurface : IDirectDrawSurface7
 		return Blt(&d, src, srcRect, (flags & DDBLTFAST_SRCCOLORKEY) ? DDBLT_KEYSRC : 0, NULL);
 	}
 
+	// 16 bits que o Xenos le como estao (lightmaps, texturas do jogo): metade da memoria e sem converter pixel a pixel.
+	// 0 (XDEV_FMT_ARGB8): precisa virar 32 bits (chave de cor, mascaras fora do comum, niveis de formatos diferentes).
+	uint32_t Native16()
+	{
+		const DWORD am = (m_PF.dwFlags & DDPF_ALPHAPIXELS) ? m_PF.dwRGBAlphaBitMask : 0, rm = m_PF.dwRBitMask,
+			gm = m_PF.dwGBitMask, bm = m_PF.dwBBitMask;
+		for (XSurface *s = this; s; s = s->m_pNextMip)
+			if (s->IsCompressed() || s->m_bHasKey || s->m_PF.dwRGBBitCount != 16 || s->m_PF.dwRBitMask != rm ||
+				s->m_PF.dwGBitMask != gm || s->m_PF.dwBBitMask != bm ||
+				((s->m_PF.dwFlags & DDPF_ALPHAPIXELS) ? s->m_PF.dwRGBAlphaBitMask : 0) != am || (s->m_Pitch & 1))
+				return XDEV_FMT_ARGB8;
+		if (!am && rm == 0xf800 && gm == 0x07e0 && bm == 0x001f) return XDEV_FMT_RGB565;
+		if (am == 0x8000 && rm == 0x7c00 && gm == 0x03e0 && bm == 0x001f) return XDEV_FMT_ARGB1555;
+		if (am == 0xf000 && rm == 0x0f00 && gm == 0x00f0 && bm == 0x000f) return XDEV_FMT_ARGB4444;
+		return XDEV_FMT_ARGB8;
+	}
+
 	// Sobe a superficie (e seus mipmaps) para a GPU se mudou. Devolve a textura.
 	uint32_t Gpu()
 	{
 		bool dirty = false;
+		const uint32_t native = Native16();
+		if (m_GpuTex && native != m_Native)
+			dirty = true;	// ganhou ou perdeu a chave de cor
 		for (XSurface *s = this; s; s = s->m_pNextMip)
 			dirty |= s->m_bDirty;
 		if (!dirty && m_GpuTex)
-			return m_GpuTex;
-		if (m_GpuTex)
-			xdev_tex_free(m_GpuTex);
+		{
+			if (xdev_tex_touch(m_GpuTex))
+				return m_GpuTex;
+			// Despejada pelo cache de texturas (faltava memoria): refaz na GPU e sobe os niveis de novo.
+			if (!xdev_tex_restore(m_GpuTex))
+				return 0;
+		}
+		else
+		{
+			if (m_GpuTex)
+				xdev_tex_free(m_GpuTex);
 
-		uint32_t levels = 0;
-		for (XSurface *s = this; s; s = s->m_pNextMip)
-			levels++;
-		uint32_t format = XDEV_FMT_ARGB8;
-		if (IsCompressed())
-			format = m_PF.dwFourCC == FOURCC_DXT1 ? XDEV_FMT_DXT1 : m_PF.dwFourCC == FOURCC_DXT3 ? XDEV_FMT_DXT3 : XDEV_FMT_DXT5;
-		m_GpuTex = xdev_tex_create(format, m_Width, m_Height, levels);
-		if (!m_GpuTex)
-			return 0;
+			uint32_t levels = 0;
+			for (XSurface *s = this; s; s = s->m_pNextMip)
+				levels++;
+			uint32_t format = native;
+			m_Native = native;
+			if (IsCompressed())
+				format = m_PF.dwFourCC == FOURCC_DXT1 ? XDEV_FMT_DXT1 : m_PF.dwFourCC == FOURCC_DXT3 ? XDEV_FMT_DXT3 : XDEV_FMT_DXT5;
+			m_GpuTex = xdev_tex_create(format, m_Width, m_Height, levels);
+			if (!m_GpuTex)
+				return 0;
+		}
+		uint32_t level;
 
-		uint32_t level = 0;
+		level = 0;
 		for (XSurface *s = this; s; s = s->m_pNextMip, level++)
 		{
-			s->m_bDirty = false;
 			if (!s->m_Bits)
-				continue;
+				goto upload_failed;
 			if (IsCompressed())
 			{
 				// Os blocos vem do PC em palavras de 16 bits little-endian; o Xenos le DXT em palavras big-endian
@@ -472,39 +533,72 @@ struct XSurface : IDirectDrawSurface7
 				uint32_t bw = (s->m_Width + 3) / 4;
 				uint8_t *swapped = (uint8_t *)malloc(s->m_Bytes);
 				if (!swapped)
-					continue;
-				for (uint32_t b = 0; b + 1 < s->m_Bytes; b += 2)
-				{
-					swapped[b] = s->m_Bits[b + 1];
-					swapped[b + 1] = s->m_Bits[b];
-				}
-				xdev_tex_upload(m_GpuTex, level, swapped, bw * dxt_block_bytes(m_PF.dwFourCC));
+					goto upload_failed;
+				const uint32_t *in = (const uint32_t *)s->m_Bits;
+				uint32_t *out = (uint32_t *)swapped;
+				for (uint32_t b = 0; b < s->m_Bytes / 4; b++)
+					out[b] = (in[b] & 0x00ff00ffu) << 8 | (in[b] >> 8 & 0x00ff00ffu);
+				const bool uploaded = xdev_tex_upload(m_GpuTex, level, swapped, bw * dxt_block_bytes(m_PF.dwFourCC));
 				free(swapped);
+				if (!uploaded) goto upload_failed;
 				continue;
 			}
-			uint32_t *argb = (uint32_t *)malloc(s->m_Width * s->m_Height * 4);
-			if (!argb)
+			if (native != XDEV_FMT_ARGB8)
+			{
+				if (!xdev_tex_upload(m_GpuTex, level, s->m_Bits, s->m_Pitch)) goto upload_failed;
 				continue;
+			}
 			const uint32_t bpp = s->m_PF.dwRGBBitCount / 8;
 			const DWORD am = s->m_PF.dwRGBAlphaBitMask, rm = s->m_PF.dwRBitMask, gm = s->m_PF.dwGBitMask,
 				bm = s->m_PF.dwBBitMask;
 			const bool hasAlpha = (s->m_PF.dwFlags & DDPF_ALPHAPIXELS) && am;
+			// 32 bits ja na ordem da GPU (filmes, muitas superficies): sobe direto, sem copia.
+			if (bpp == 4 && !m_bHasKey && rm == 0xff0000 && gm == 0xff00 && bm == 0xff && (!hasAlpha || am == 0xff000000u))
+			{
+				if (!hasAlpha)
+				{
+					uint32_t *px = (uint32_t *)s->m_Bits;
+					for (uint32_t i = 0; i < s->m_Bytes / 4; i++)
+						px[i] |= 0xff000000u;	// o byte X nao vale nada na superficie
+				}
+				if (!xdev_tex_upload(m_GpuTex, level, s->m_Bits, s->m_Pitch)) goto upload_failed;
+				continue;
+			}
+			uint32_t *argb = (uint32_t *)malloc(s->m_Width * s->m_Height * 4);
+			if (!argb)
+				goto upload_failed;
+			// Textura repete poucas cores em sequencia: so reconverte quando o pixel muda.
+			uint32_t last = ~0u, conv = 0;
+			bool have = false;
 			for (uint32_t y = 0; y < s->m_Height; y++)
 			{
 				const uint8_t *row = s->m_Bits + y * s->m_Pitch;
 				for (uint32_t x = 0; x < s->m_Width; x++)
 				{
 					uint32_t v = bpp == 4 ? ((const uint32_t *)row)[x] : bpp == 2 ? ((const uint16_t *)row)[x] : row[x];
-					uint32_t a = hasAlpha ? expand(v, am) : 255u;
-					if (m_bHasKey && v >= m_Key.dwColorSpaceLowValue && v <= m_Key.dwColorSpaceHighValue)
-						a = 0;
-					argb[y * s->m_Width + x] = a << 24 | expand(v, rm) << 16 | expand(v, gm) << 8 | expand(v, bm);
+					if (!have || v != last)
+					{
+						uint32_t a = hasAlpha ? expand(v, am) : 255u;
+						if (m_bHasKey && v >= m_Key.dwColorSpaceLowValue && v <= m_Key.dwColorSpaceHighValue)
+							a = 0;
+						conv = a << 24 | expand(v, rm) << 16 | expand(v, gm) << 8 | expand(v, bm);
+						last = v;
+						have = true;
+					}
+					argb[y * s->m_Width + x] = conv;
 				}
 			}
-			xdev_tex_upload(m_GpuTex, level, argb, s->m_Width * 4);
+			const bool uploaded = xdev_tex_upload(m_GpuTex, level, argb, s->m_Width * 4);
 			free(argb);
+			if (!uploaded) goto upload_failed;
 		}
+		for (XSurface *s = this; s; s = s->m_pNextMip) s->m_bDirty = false;
 		return m_GpuTex;
+	upload_failed:
+		// Do not expose a partially uploaded chain or mark it clean; a later draw/frame can retry.
+		xdev_tex_free(m_GpuTex);
+		m_GpuTex = 0;
+		return 0;
 	}
 };
 
@@ -546,6 +640,8 @@ static inline float dw_float(DWORD d) { float f; memcpy(&f, &d, 4); return f; }
 // D3DCOLOR (0xAARRGGBB) -> palavra A B G R do UBYTE4N.
 static inline uint32_t to_abgr(DWORD c) { return (c & 0xff00ff00u) | ((c >> 16) & 0xffu) | ((c & 0xffu) << 16); }
 
+#include "tl_convert.h"
+
 struct XDevice;
 static XDevice *g_pDevice;
 
@@ -560,11 +656,48 @@ struct XDevice : IDirect3DDevice7
 	D3DVIEWPORT7 m_VP;
 	XDevVertex *m_Scratch;
 	uint32_t m_ScratchCount;
+	// O que o ultimo BuildState leu. O jogo troca e destroca estados a cada poligono (StateSet): no desenho quase sempre
+	// esta tudo igual, e comparar custa muito menos do que montar.
+	struct Snapshot
+	{
+		DWORD rs[D3DRENDERSTATE_COUNT];
+		DWORD tss[2][D3DTSS_COUNT];
+		XSurface *tex[2];
+		D3DVIEWPORT7 vp;
+		uint32_t serial, frame;
+	} m_Last;
+	uint32_t m_RSChanges, m_TSSChanges;
+	bool m_StateValid;
+	XDevState m_State;
+
+	bool SameState()
+	{
+		if (!m_StateValid || m_Last.serial != g_SurfaceSerial || m_Last.frame != xdev_frame())
+			return false;
+		if (m_RSChanges || m_TSSChanges || m_Last.tex[0] != m_Tex[0] || m_Last.tex[1] != m_Tex[1] ||
+			memcmp(&m_Last.vp, &m_VP, sizeof m_VP) != 0)
+			return false;
+		return true;
+	}
+	void TakeSnapshot()
+	{
+		memcpy(m_Last.rs, m_RS, sizeof m_RS);
+		memcpy(m_Last.tss, m_TSS, sizeof m_TSS);
+		m_Last.tex[0] = m_Tex[0];
+		m_Last.tex[1] = m_Tex[1];
+		m_Last.vp = m_VP;
+		m_Last.serial = g_SurfaceSerial;
+		m_Last.frame = xdev_frame();
+		m_RSChanges = m_TSSChanges = 0;
+		m_StateValid = true;
+	}
 
 	XDevice(XSurface *target) : m_Ref(1), m_Target(target), m_Scratch(NULL), m_ScratchCount(0)
 	{
 		memset(m_RS, 0, sizeof m_RS);
 		memset(m_TSS, 0, sizeof m_TSS);
+		memset(&m_Last, 0, sizeof m_Last);	// serial 0: nenhum estado montado
+		m_StateValid = false;
 		m_Tex[0] = m_Tex[1] = NULL;
 		// Os padroes do Direct3D 7.
 		m_RS[D3DRENDERSTATE_ZENABLE] = 1;
@@ -603,6 +736,8 @@ struct XDevice : IDirect3DDevice7
 		m_VP.dvMinZ = 0.0f;
 		m_VP.dvMaxZ = 1.0f;
 		g_pDevice = this;
+		TakeSnapshot();
+		m_StateValid = false;	// defaults are tracked, but no GPU state has been built yet
 	}
 
 	~XDevice()
@@ -704,8 +839,13 @@ struct XDevice : IDirect3DDevice7
 
 	HRESULT SetRenderState(D3DRENDERSTATETYPE t, DWORD v)
 	{
-		if (t < D3DRENDERSTATE_COUNT)
+		if (t < D3DRENDERSTATE_COUNT && m_RS[t] != v)
+		{
+			// Count differences from the last draw, including temporary changes restored before Draw.
+			m_RSChanges -= m_RS[t] != m_Last.rs[t];
+			m_RSChanges += v != m_Last.rs[t];
 			m_RS[t] = v;
+		}
 		return D3D_OK;
 	}
 	HRESULT GetRenderState(D3DRENDERSTATETYPE t, LPDWORD v)
@@ -724,7 +864,9 @@ struct XDevice : IDirect3DDevice7
 	HRESULT SetTexture(DWORD stage, LPDIRECTDRAWSURFACE7 t)
 	{
 		if (stage < 2)
+		{
 			m_Tex[stage] = (XSurface *)t;
+		}
 		return D3D_OK;
 	}
 	HRESULT GetTextureStageState(DWORD stage, D3DTEXTURESTAGESTATETYPE t, LPDWORD v)
@@ -736,9 +878,14 @@ struct XDevice : IDirect3DDevice7
 	{
 		if (stage < 2 && t < D3DTSS_COUNT)
 		{
+			m_TSSChanges -= m_TSS[stage][t] != m_Last.tss[stage][t];
+			m_TSSChanges += v != m_Last.tss[stage][t];
 			m_TSS[stage][t] = v;
 			if (t == D3DTSS_ADDRESS)
-				m_TSS[stage][D3DTSS_ADDRESSU] = m_TSS[stage][D3DTSS_ADDRESSV] = v;
+			{
+				SetTextureStageState(stage, D3DTSS_ADDRESSU, v);
+				SetTextureStageState(stage, D3DTSS_ADDRESSV, v);
+			}
 		}
 		return D3D_OK;
 	}
@@ -779,6 +926,8 @@ struct XDevice : IDirect3DDevice7
 			free(m_Scratch);
 			m_ScratchCount = n + 256;
 			m_Scratch = (XDevVertex *)malloc(m_ScratchCount * sizeof(XDevVertex));
+			if (!m_Scratch)
+				m_ScratchCount = 0;	// senao os proximos desenhos, mesmo pequenos, nunca mais tentavam alocar
 		}
 		return m_Scratch;
 	}
@@ -786,6 +935,18 @@ struct XDevice : IDirect3DDevice7
 	// Converte vertices do FVF do jogo para os da GPU; false se algum caiu atras da camera (TnL sem recorte).
 	bool Convert(DWORD fvf, const void *data, uint32_t count, XDevVertex *out)
 	{
+		const bool firstUV = (m_TSS[1][D3DTSS_TEXCOORDINDEX] & 0xffff) == 0;
+		switch (fvf)
+		{
+		case D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_SPECULAR | D3DFVF_TEX1:
+			xdev_convert_tl_uv<1, true>(data, count, out, firstUV); return true;
+		case D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_SPECULAR | D3DFVF_TEX2:
+			xdev_convert_tl_uv<2, true>(data, count, out, firstUV); return true;
+		case D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1:
+			xdev_convert_tl_uv<1, false>(data, count, out, firstUV); return true;
+		case D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX2:
+			xdev_convert_tl_uv<2, false>(data, count, out, firstUV); return true;
+		}
 		const uint32_t stride = fvf_stride(fvf);
 		const uint32_t ntex = (fvf >> D3DFVF_TEXCOUNT_SHIFT) & 0xf;
 		const bool tl = (fvf & D3DFVF_XYZRHW) != 0;
@@ -864,13 +1025,23 @@ struct XDevice : IDirect3DDevice7
 	{
 		if (!count)
 			return;
+		const XDevState *pNew = NULL;
+		if (!SameState())
+		{
+			BuildState(&m_State);
+			TakeSnapshot();
+			pNew = &m_State;
+		}
+		if (XDevVertex *out = xdev_batch(pNew, prim, count, indices, nidx))
+		{
+			Convert(fvf, verts, count, out);
+			return;
+		}
 		XDevVertex *v = Scratch(count);
 		if (!v)
 			return;
 		Convert(fvf, verts, count, v);
-		XDevState st;
-		BuildState(&st);
-		xdev_draw(&st, prim, v, count, indices, nidx);
+		xdev_draw(&m_State, prim, v, count, indices, nidx);
 	}
 
 	HRESULT DrawPrimitive(D3DPRIMITIVETYPE type, DWORD fvf, LPVOID verts, DWORD count, DWORD)
@@ -989,7 +1160,24 @@ struct XDevice : IDirect3DDevice7
 
 		// Estagios.
 		bool stage1 = m_TSS[0][D3DTSS_COLOROP] != D3DTOP_DISABLE && m_TSS[1][D3DTSS_COLOROP] != D3DTOP_DISABLE;
+		bool on0 = m_TSS[0][D3DTSS_COLOROP] != D3DTOP_DISABLE;
+		DWORD tfac = rs[D3DRENDERSTATE_TEXTUREFACTOR];
+		const float tf4[4] = { ((tfac >> 16) & 0xff) / 255.0f, ((tfac >> 8) & 0xff) / 255.0f, (tfac & 0xff) / 255.0f,
+			(tfac >> 24) / 255.0f };
+		FsOp fc4[2], fa4[2];
 		for (int st = 0; st < 2; st++)
+		{
+			const DWORD *ts = m_TSS[st];
+			const bool noAlpha = ts[D3DTSS_ALPHAOP] == D3DTOP_DISABLE;
+			fc4[st].op = ts[D3DTSS_COLOROP]; fc4[st].a1 = ts[D3DTSS_COLORARG1]; fc4[st].a2 = ts[D3DTSS_COLORARG2];
+			fa4[st].op = noAlpha ? D3DTOP_SELECTARG2 : ts[D3DTSS_ALPHAOP];
+			fa4[st].a1 = ts[D3DTSS_ALPHAARG1];
+			fa4[st].a2 = noAlpha ? D3DTA_CURRENT : ts[D3DTSS_ALPHAARG2];
+		}
+		const int fast = fs_build(on0, stage1, fc4, fa4, tf4, s->ps);
+		if (!fast)
+			memset(s->ps, 0, sizeof s->ps);
+		for (int st = 0; st < 2 && !fast; st++)
 		{
 			bool on = st == 0 ? m_TSS[0][D3DTSS_COLOROP] != D3DTOP_DISABLE : stage1;
 			OpWeights(m_TSS[st][D3DTSS_COLOROP], m_TSS[st][D3DTSS_COLORARG1], m_TSS[st][D3DTSS_COLORARG2], on,
@@ -998,19 +1186,16 @@ struct XDevice : IDirect3DDevice7
 			OpWeights(aop == D3DTOP_DISABLE ? D3DTOP_SELECTARG2 : aop, m_TSS[st][D3DTSS_ALPHAARG1],
 				aop == D3DTOP_DISABLE ? D3DTA_CURRENT : m_TSS[st][D3DTSS_ALPHAARG2], on, (float(*)[4])s->ps[st * 14 + 7]);
 		}
-		DWORD tf = rs[D3DRENDERSTATE_TEXTUREFACTOR];
-		s->ps[28][0] = ((tf >> 16) & 0xff) / 255.0f;
-		s->ps[28][1] = ((tf >> 8) & 0xff) / 255.0f;
-		s->ps[28][2] = (tf & 0xff) / 255.0f;
-		s->ps[28][3] = (tf >> 24) / 255.0f;
+		float *fog = s->ps[fast ? FS_FOG : 29], *at = s->ps[fast ? FS_TEST : 30];
+		if (!fast)
+			memcpy(s->ps[28], tf4, sizeof tf4);
 		DWORD fc = rs[D3DRENDERSTATE_FOGCOLOR];
-		s->ps[29][0] = ((fc >> 16) & 0xff) / 255.0f;
-		s->ps[29][1] = ((fc >> 8) & 0xff) / 255.0f;
-		s->ps[29][2] = (fc & 0xff) / 255.0f;
+		fog[0] = ((fc >> 16) & 0xff) / 255.0f;
+		fog[1] = ((fc >> 8) & 0xff) / 255.0f;
+		fog[2] = (fc & 0xff) / 255.0f;
 
 		// Teste de alfa: (maior, maior ou igual, sempre, nunca). A chave de cor (COLORKEYENABLE) vira alfa 0 nos texels.
 		float ref = (rs[D3DRENDERSTATE_ALPHAREF] & 0xff) / 255.0f;
-		float *at = s->ps[30];
 		bool keyed = rs[D3DRENDERSTATE_COLORKEYENABLE] && m_Tex[0] && m_Tex[0]->m_bHasKey;
 		if (rs[D3DRENDERSTATE_ALPHATESTENABLE])
 		{
@@ -1034,8 +1219,11 @@ struct XDevice : IDirect3DDevice7
 		{
 			at[2] = 1;
 		}
-		s->ps[29][3] = ref;
-		s->ps[31][0] = rs[D3DRENDERSTATE_SPECULARENABLE] ? 1.0f : 0.0f;
+		fog[3] = ref;
+		s->ps[fast ? FS_SPEC : 31][0] = rs[D3DRENDERSTATE_SPECULARENABLE] ? 1.0f : 0.0f;
+		// O discard so onde o teste de alfa vale: sem ele o Xenos escreve a profundidade antes de sombrear.
+		if (fast)
+			s->shader = (uint8_t)(1 + (fast - 1) * 2 + (at[2] == 0.0f));
 
 		// Amostradores.
 		for (int st = 0; st < 2; st++)
@@ -1095,12 +1283,11 @@ static void clear_target(const RECT *rect, DWORD color, bool doColor, bool doDep
 	s.vs[0][1] = -2.0f / g_ScreenH;
 	s.vs[0][2] = -1.0f - 1.0f / g_ScreenW;
 	s.vs[0][3] = 1.0f + 1.0f / g_ScreenH;
-	// Estagio 0: SELECTARG1(DIFUSA) na cor e no alfa; estagio 1 desligado; teste de alfa: sempre.
-	XDevice::OpWeights(D3DTOP_SELECTARG1, D3DTA_DIFFUSE, D3DTA_CURRENT, true, (float(*)[4])s.ps[0]);
-	XDevice::OpWeights(D3DTOP_SELECTARG1, D3DTA_DIFFUSE, D3DTA_CURRENT, true, (float(*)[4])s.ps[7]);
-	XDevice::OpWeights(D3DTOP_DISABLE, D3DTA_TEXTURE, D3DTA_CURRENT, false, (float(*)[4])s.ps[14]);
-	XDevice::OpWeights(D3DTOP_DISABLE, D3DTA_TEXTURE, D3DTA_CURRENT, false, (float(*)[4])s.ps[21]);
-	s.ps[30][2] = 1.0f;
+	// So a cor difusa (fast_stage.h), sem teste de alfa.
+	s.shader = XDEV_SHADER_1;
+	for (int i = 0; i < 4; i++)
+		s.ps[FS_KD][i] = s.ps[FS_J0][i] = 1.0f;
+	s.ps[FS_TEST][2] = 1.0f;
 	xdev_draw(&s, XDEV_PRIM_TRIANGLE_FAN, v, 4, NULL, 0);
 }
 
@@ -1138,21 +1325,125 @@ static void draw_surface_to_target(XSurface *src, const RECT *srcRect, const REC
 	s.vs[0][1] = -2.0f / g_ScreenH;
 	s.vs[0][2] = -1.0f - 1.0f / g_ScreenW;
 	s.vs[0][3] = 1.0f + 1.0f / g_ScreenH;
-	XDevice::OpWeights(D3DTOP_SELECTARG1, D3DTA_TEXTURE, D3DTA_CURRENT, true, (float(*)[4])s.ps[0]);
-	XDevice::OpWeights(D3DTOP_SELECTARG1, D3DTA_TEXTURE, D3DTA_CURRENT, true, (float(*)[4])s.ps[7]);
-	XDevice::OpWeights(D3DTOP_DISABLE, D3DTA_TEXTURE, D3DTA_CURRENT, false, (float(*)[4])s.ps[14]);
-	XDevice::OpWeights(D3DTOP_DISABLE, D3DTA_TEXTURE, D3DTA_CURRENT, false, (float(*)[4])s.ps[21]);
-	if (colorKey && src->m_bHasKey)
-		s.ps[30][0] = 1.0f;	// alfa > 0: os texels da chave sobem com alfa 0
-	else
-		s.ps[30][2] = 1.0f;
+	for (int i = 0; i < 4; i++)
+		s.ps[FS_K0][i] = 1.0f;	// so a textura
+	const bool keyed = colorKey && src->m_bHasKey;	// alfa > 0: os texels da chave sobem com alfa 0
+	s.shader = keyed ? XDEV_SHADER_1_KILL : XDEV_SHADER_1;
+	s.ps[FS_TEST][keyed ? 0 : 2] = 1.0f;
 	s.samplers[0].tex = tex;
 	s.samplers[0].clamp_u = s.samplers[0].clamp_v = 1;
 	xdev_draw(&s, XDEV_PRIM_TRIANGLE_FAN, v, 4, NULL, 0);
 }
 
+// FillRect do motor na tela (destaques de listas, molduras): um quad de cor solida no quadro atual.
+static void screen_fill(int x0, int y0, int x1, int y1, uint32_t rgb)
+{
+	RECT r = { x0, y0, x1, y1 };
+	clear_target(&r, rgb & 0xFFFFFFu, true, false, 0.0f, false, 0);
+}
+
+// ---- dicas de botoes do controle (menus): icones redondos A/B/X/Y nas cores do Xbox 360 + texto em fonte 5x7 ----
+extern "C" int avp360_in_menu(void);	// input_xbox.cpp
+
+static void hint_rect(int x0, int y0, int x1, int y1, DWORD rgb)
+{
+	RECT r = { x0, y0, x1, y1 };
+	clear_target(&r, rgb, true, false, 0.0f, false, 0);
+}
+
+static void hint_disc(int cx, int cy, int rad, DWORD rgb)
+{
+	for (int dy = -rad; dy <= rad; dy++)
+	{
+		int dx = (int)(sqrtf((float)(rad * rad - dy * dy)) + 0.5f);
+		hint_rect(cx - dx, cy + dy, cx + dx + 1, cy + dy + 1, rgb);
+	}
+}
+
+static const char *glyph5x7(char c)
+{
+	switch (c)
+	{
+	case 'A': return "01110" "10001" "10001" "11111" "10001" "10001" "10001";
+	case 'B': return "11110" "10001" "10001" "11110" "10001" "10001" "11110";
+	case 'C': return "01110" "10001" "10000" "10000" "10000" "10001" "01110";
+	case 'E': return "11111" "10000" "10000" "11110" "10000" "10000" "11111";
+	case 'K': return "10001" "10010" "10100" "11000" "10100" "10010" "10001";
+	case 'L': return "10000" "10000" "10000" "10000" "10000" "10000" "11111";
+	case 'S': return "01111" "10000" "10000" "01110" "00001" "00001" "11110";
+	case 'T': return "11111" "00100" "00100" "00100" "00100" "00100" "00100";
+	case 'X': return "10001" "10001" "01010" "00100" "01010" "10001" "10001";
+	case 'Y': return "10001" "10001" "01010" "00100" "00100" "00100" "00100";
+	}
+	return NULL;
+}
+
+static int hint_text(int x, int y, const char *s, int scale, DWORD rgb)
+{
+	for (; *s; s++)
+	{
+		const char *g = glyph5x7(*s);
+		if (g)
+			for (int i = 0; i < 35; i++)
+				if (g[i] == '1')
+					hint_rect(x + (i % 5) * scale, y + (i / 5) * scale, x + (i % 5 + 1) * scale, y + (i / 5 + 1) * scale, rgb);
+		x += 6 * scale;
+	}
+	return x;
+}
+
+// Botao do 360: anel branco, disco colorido e a letra; devolve o x depois do icone.
+static int hint_button(int x, int y, char letter, DWORD color)
+{
+	hint_disc(x + 14, y + 14, 14, 0xFFFFFF);
+	hint_disc(x + 14, y + 14, 12, color);
+	char t[2] = { letter, 0 };
+	hint_text(x + 14 - 5, y + 14 - 7, t, 2, 0xFFFFFF);
+	return x + 30;
+}
+
+extern "C" int avp360_hints_on(void);	// xbox/input_xbox.cpp: desligado no loading
+
+static void draw_controller_hints()
+{
+	if (!avp360_in_menu() || !avp360_hints_on())
+		return;
+	const int y = 686;	// abaixo do texto de ajuda da interface (ampliada 1,5x)
+	int x = 700;
+	x = hint_button(x, y, 'A', 0x6DB33F) + 8;
+	x = hint_text(x, y + 7, "SELECT", 2, 0xFFFFFF) + 36;
+	x = hint_button(x, y, 'B', 0xD6382B) + 8;
+	hint_text(x, y + 7, "BACK", 2, 0xFFFFFF);
+}
+
+extern "C" const char *avp360_button(int);
+extern "C" int avp360_take_prompt_icon(void);
+static void draw_prompt_icon()
+{
+	int command=avp360_take_prompt_icon();
+	if(command<0 || avp360_in_menu())return;
+	char label[64];
+	snprintf(label,sizeof label,"%s",avp360_button(command));
+	for(char *p=label;*p;p++)if(*p>='a'&&*p<='z')*p-=32;
+	const int len=(int)strlen(label);
+	if(!len)return;
+	int x=(int)g_ScreenW/2-len*6-15,y=(int)g_ScreenH/2+96;
+	char last=label[len-1];
+	if(strchr("ABXY",last)){
+		label[len-1]=0;
+		x=hint_text(x,y+7,label,2,0xffffff);
+		DWORD color=last=='A'?0x6db33f:last=='B'?0xd6382b:last=='X'?0x2879c8:0xd4a829;
+		hint_button(x,y,last,color);
+	}else{
+		hint_rect(x-4,y,x+len*12+4,y+28,0x303840);
+		hint_text(x,y+7,label,2,0xffffff);
+	}
+}
+
 static void present_frame()
 {
+	draw_controller_hints();
+	draw_prompt_icon();
 	xdev_present();
 }
 
@@ -1380,6 +1671,7 @@ struct XDDraw : IDirectDraw, IDirectDraw4, IDirectDraw7
 			memset(list[i], 0, sizeof(DDCAPS));
 			list[i]->dwSize = size;
 			list[i]->dwCaps = i == 0 ? DDCAPS_3D : 0;
+			list[i]->dwCaps2 = 0x00001000u; // DDCAPS2_WIDESURFACES: textures may be larger than the framebuffer
 			list[i]->dwZBufferBitDepths = DDBD_16 | DDBD_24 | DDBD_32;
 			list[i]->dwVidMemTotal = list[i]->dwVidMemFree = 256u << 20;
 			list[i]->ddsCaps.dwCaps = DDSCAPS_3DDEVICE | DDSCAPS_TEXTURE | DDSCAPS_ZBUFFER | DDSCAPS_MIPMAP |
@@ -1421,6 +1713,7 @@ static bool open_device()
 	{
 		opened = true;
 		ok = xdev_open(&g_ScreenW, &g_ScreenH) != 0;
+		xdev_set_fill(screen_fill);
 	}
 	return ok;
 }

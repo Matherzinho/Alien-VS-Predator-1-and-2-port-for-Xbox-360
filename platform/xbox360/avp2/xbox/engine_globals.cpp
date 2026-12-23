@@ -1,6 +1,9 @@
 // avp360: globais e funcoes que o AVP2 Reconstructed declara (extern / prototipo) mas cuja definicao fica num objeto
 // ainda nao reconstruido. Os tipos seguem as declaracoes; as funcoes vazias sao as que o linker do VC6 juntou com
 // outras funcoes vazias (os comentarios do decomp dizem qual).
+#include <stdio.h>
+#include <pthread.h>
+#include <windows.h>
 #include "bdefs.h"
 #include "clientmgr.h"
 #include "servermgr.h"
@@ -33,16 +36,42 @@ uint32 g_Ticks_Render_WorldModels, g_Ticks_Render_ParticleSystems, g_Ticks_Rende
 
 // As sanguessugas dos modelos (cliente e servidor) nao reagem a mensagens do nexus nesta versao.
 static LTRESULT ModelLeechFn(Nexus *, Leech *, int, void *) { return LT_OK; }
-LeechDef g_ClientModelLeechDef = { ModelLeechFn, LTNULL };
-LeechDef g_ServerModelLeechDef = { ModelLeechFn, LTNULL };
+// (g_ClientModelLeechDef: setupobject.cpp)
+// (g_ServerModelLeechDef: server_extradata.cpp)
 
 // Funcoes vazias juntadas pelo linker.
 void w_NullProgressFn(uint32) {}
 void sm_TermDebug() {}
 void cb_ModuleLoaded(ClassBindModule *) {}
-void cm_OnMemoryFailure(void *) {}
+void dsi_OnMemoryFailure();
+void cm_OnMemoryFailure(void *) { fprintf(stderr, "avp2: cm_OnMemoryFailure chamada!\n"); dsi_OnMemoryFailure(); }
 void cm_OnTextureBound(CClientMgr *) {}
-void cm_ShowLoadProgress(CClientMgr *) {}
+static void (*loadScreenTick)(void *);
+static void *loadScreenUser;
+static pthread_t loadScreenOwner;
+static DWORD loadScreenLast;
+static bool loadScreenBusy;
+static unsigned loadScreenFrames;
+extern "C" void avp360_loading_hook(void (*fn)(void *),void *user)
+{
+	if (!fn && loadScreenTick) fprintf(stderr, "avp2 loading: progress redraws=%u\n", loadScreenFrames);
+ loadScreenFrames=0;
+ loadScreenOwner=pthread_self();
+	loadScreenUser=user;
+	loadScreenLast=0;
+	loadScreenTick=fn;
+}
+void cm_ShowLoadProgress(CClientMgr *)
+{
+	if(!loadScreenTick || !pthread_equal(loadScreenOwner,pthread_self()) || loadScreenBusy)return;
+	DWORD now=timeGetTime();
+	if(loadScreenLast && now-loadScreenLast<100)return;
+	loadScreenLast=now;
+	loadScreenBusy=true;
+	loadScreenTick(loadScreenUser);
+ ++loadScreenFrames;
+	loadScreenBusy=false;
+}
 void ic_StartCounter(LTCounter *) {}
 void vq_DefaultFn1() {}
 void vq_DefaultFn2() {}
@@ -168,4 +197,13 @@ int ic_Parse(char *pCommand, char **pNewCommandPos, char *argBuffer, char **argP
 	}
 	*pNewCommandPos = pCur;
 	return 1;
+}
+
+static int pendingPromptIcon=-1;
+extern "C" void avp360_prompt_icon(int command) { pendingPromptIcon=command; }
+extern "C" int avp360_take_prompt_icon(void)
+{
+	int command=pendingPromptIcon;
+	pendingPromptIcon=-1;
+	return command;
 }

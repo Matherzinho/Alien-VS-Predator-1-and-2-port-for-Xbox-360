@@ -17,6 +17,11 @@
 #include <ctype.h>
 #define DM_STATIC 1
 #include "dmusic.h"
+#include "music_heap.h"
+#include "../d3d7/xdev.h"
+static uint32_t g_MusicCap = 64u << 20;
+
+static XMusicHeap g_MusicHeap = { 0, 0, 0, 64u << 20 };
 
 extern CClientMgr *g_pClientMgr;
 
@@ -61,6 +66,7 @@ struct AvpMusicLevel
 	Transition *trans;		// [(numIntensities + 1)^2]
 	NamedSegment segments[MAX_SEGMENTS];
 	int segmentCount;
+	bool loadFailed;
 	float gain;
 
 	pthread_mutex_t lock;
@@ -77,7 +83,7 @@ static AvpMusicLevel *g_pMix;
 
 // ---------------------------------------------------------------- files (through the engine: .rez or disk)
 
-static void *read_file(const char *name, size_t *len)
+static void *read_file(const char *name, size_t *len, bool music = false)
 {
 	FileRef ref;
 	ref.m_FileType = FILE_ANYFILE;
@@ -87,10 +93,10 @@ static void *read_file(const char *name, size_t *len)
 		return NULL;
 	unsigned long n = 0;
 	s->GetLen(&n);
-	void *buf = malloc(n ? n : 1);
+	void *buf = music ? xmusic_alloc(&g_MusicHeap, n ? n : 1) : malloc(n ? n : 1);
 	if (!buf || s->Read(buf, n) != LT_OK)
 	{
-		free(buf);
+		if (music) xmusic_free(&g_MusicHeap, buf); else free(buf);
 		s->Release();
 		return NULL;
 	}
@@ -117,14 +123,17 @@ static void join(char *out, size_t size, const char *dir, const char *name)
 // dmusic asks for styles and DLS banks by the file name in their references: the level's music folder first.
 static void *resolve(void *ctx, const char *file, size_t *len)
 {
+	if (__atomic_load_n(&g_MusicHeap.failed, __ATOMIC_RELAXED))
+		return NULL;
 	AvpMusicLevel *L = (AvpMusicLevel *)ctx;
 	char path[MAX_PATH];
 	join(path, sizeof path, L->dir, base_name(file));
-	void *p = read_file(path, len);
+	void *p = read_file(path, len, true);
+	if (!p && !__atomic_load_n(&g_MusicHeap.failed, __ATOMIC_RELAXED))
+		p = read_file(file, len, true);
 	if (!p)
-		p = read_file(file, len);
-	if (!p)
-		fprintf(stderr, "avp360 music: missing %s\n", path);
+		fprintf(stderr, "avp360 music: %s %s\n", __atomic_load_n(&g_MusicHeap.failed, __ATOMIC_RELAXED) ?
+			"memory limit while reading" : "missing", path);
 	return p;
 }
 
@@ -283,11 +292,14 @@ static DmSegment *load_segment(AvpMusicLevel *L, const char *name)
 	for (int i = 0; i < L->segmentCount; i++)
 		if (stricmp(L->segments[i].name, name) == 0)
 			return L->segments[i].seg;
-	if (L->segmentCount >= MAX_SEGMENTS)
+	if (L->loadFailed || __atomic_load_n(&g_MusicHeap.failed, __ATOMIC_RELAXED) || L->segmentCount >= MAX_SEGMENTS)
 		return NULL;
 	DmSegment *seg = NULL;
-	if (DmLoader_getSegment(L->loader, name, &seg) != DmResult_SUCCESS || !seg)
+	const DmResult result = DmLoader_getSegment(L->loader, name, &seg);
+	if (result != DmResult_SUCCESS || !seg)
 	{
+		L->loadFailed = result == DmResult_MEMORY_EXHAUSTED ||
+			__atomic_load_n(&g_MusicHeap.failed, __ATOMIC_RELAXED);
 		dsi_ConsolePrint("Music: can't load segment %s", name);
 		return NULL;
 	}
@@ -403,6 +415,24 @@ LTRESULT CLTDirectMusicMgr::Init()
 {
 	if (!m_bInitialized)
 	{
+		static bool heapInstalled;
+		if (!heapInstalled)
+		{
+			if (Dm_setHeapAllocator(xmusic_alloc, xmusic_free, &g_MusicHeap) != DmResult_SUCCESS)
+				return LT_ERROR;
+			heapInstalled = true;
+		}
+		// Optional local fault-injection fixture, never included in release archives.
+		if (FILE *fixture = fopen("game:\\music_budget_kb.txt", "r"))
+		{
+			unsigned kb = 0;
+			if (fscanf(fixture, "%u", &kb) == 1 && kb >= 32 && kb <= 65536)
+			{
+				g_MusicCap = kb * 1024;
+				fprintf(stderr, "avp2 music: TEST budget override %u KB\n", kb);
+			}
+			fclose(fixture);
+		}
 		Dm_setLogger(DmLogLevel_ERROR, dm_log, NULL);
 		m_bInitialized = true;
 	}
@@ -423,6 +453,16 @@ LTRESULT CLTDirectMusicMgr::InitLevel(const char *sWorkingDirectory, const char 
 		return LT_ERROR;
 	if (m_pLevel)
 		TermLevel();
+	__atomic_store_n(&g_MusicHeap.failed, 0, __ATOMIC_RELAXED);
+	const uint32_t available = xdev_free_title_bytes();
+	g_MusicHeap.limit = xmusic_budget(available, g_MusicCap);
+	fprintf(stderr, "avp2 v9 music: %s freeKB=%u budgetKB=%u\n", sWorkingDirectory,
+		available >> 10, g_MusicHeap.limit >> 10);
+	if (g_MusicHeap.limit == 0)
+	{
+		fprintf(stderr, "avp2 v9: low memory, skipping level music\n");
+		return LT_ERROR;
+	}
 
 	char path[MAX_PATH];
 	if (strchr(sControlFileName, '\\') || strchr(sControlFileName, '/') || strchr(sControlFileName, ':'))
@@ -438,8 +478,14 @@ LTRESULT CLTDirectMusicMgr::InitLevel(const char *sWorkingDirectory, const char 
 	}
 
 	AvpMusicLevel *L = new AvpMusicLevel;
+	if (!L) { free(text); return LT_ERROR; }
 	memset(L, 0, sizeof *L);
-	pthread_mutex_init(&L->lock, NULL);
+	if (pthread_mutex_init(&L->lock, NULL) != 0)
+	{
+		delete L;
+		free(text);
+		return LT_ERROR;
+	}
 	strncpy(L->dir, sWorkingDirectory, sizeof L->dir - 1);
 	L->last = -1;
 	L->gain = 1.0f;
@@ -464,8 +510,10 @@ LTRESULT CLTDirectMusicMgr::InitLevel(const char *sWorkingDirectory, const char 
 	}
 	const int N = L->numIntensities;
 	L->ints = new Intensity[N + 1];
+	if (!L->ints) { free(text); free_level(L); return LT_ERROR; }
 	memset(L->ints, 0, sizeof(Intensity) * (N + 1));
 	L->trans = new Transition[(N + 1) * (N + 1)];
+	if (!L->trans) { free(text); free_level(L); return LT_ERROR; }
 	for (int i = 0; i < (N + 1) * (N + 1); i++)
 	{
 		L->trans[i].enact = LTDMEnactNextMeasure;
@@ -503,6 +551,16 @@ LTRESULT CLTDirectMusicMgr::InitLevel(const char *sWorkingDirectory, const char 
 		}
 	});
 	free(text);
+	if (L->loadFailed || __atomic_load_n(&g_MusicHeap.failed, __ATOMIC_RELAXED))
+	{
+		fprintf(stderr, "avp2 music: bank loading stopped safely (budget=%u KB, live=%u KB); releasing level\n",
+			g_MusicHeap.limit >> 10, __atomic_load_n(&g_MusicHeap.live, __ATOMIC_RELAXED) >> 10);
+		free_level(L);
+		return LT_ERROR;
+	}
+	fprintf(stderr, "avp2 music: ready; heap=%u KB peak=%u KB limit=%u KB\n",
+		__atomic_load_n(&g_MusicHeap.live, __ATOMIC_RELAXED) >> 10,
+		__atomic_load_n(&g_MusicHeap.peak, __ATOMIC_RELAXED) >> 10, g_MusicHeap.limit >> 10);
 
 	DmPerformance_setSegmentCallback(L->perf, on_segment, L);
 	pthread_mutex_lock(&g_RenderLock);

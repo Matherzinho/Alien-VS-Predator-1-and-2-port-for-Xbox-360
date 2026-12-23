@@ -4,6 +4,7 @@
 #include "mfcstub.h"
 #include "ltguimgr.h"
 #include "ltguifont.h"
+#include <stdio.h>
 
 LTBOOL CLTGUIFont::s_bWrapUseSpaces = LTTRUE;
 
@@ -100,6 +101,12 @@ static uint8 Justify(int justify)
 
 void CLTGUIFont::Draw(char *szString, HSURFACE hDest, int x, int y, int justify, HLTCOLOR color)
 {
+	{
+		static int s_n;
+		if (s_n++ < 20)
+			avp360_trace("avp2: CLTGUIFont::Draw '%.30s' client=%p font=%p type=%d\n", szString ? szString : "(null)",
+				(void *)m_pClientDE, (void *)m_pLithFonts[LGFI_NORMAL], (int)m_nType);
+	}
 	if (!m_pClientDE || !szString || !m_pLithFonts[LGFI_NORMAL])
 		return;
 	LITHFONTDRAWDATA dd;
@@ -154,6 +161,11 @@ void CLTGUIFont::Draw(HSTRING hString, HSURFACE hDest, LITHFONTDRAWDATA *lfDD, i
 // Fonte de menu: o estado (LGFI_NORMAL, LGFI_SELECTED, LGFI_DISABLED) escolhe a fonte, que ja tem a sua cor.
 void CLTGUIFont::DrawMenu(char *szString, HSURFACE hDest, int x, int y, int justify, int state)
 {
+	{
+		static int s_n;
+		if (s_n++ < 20)
+			fprintf(stderr, "avp2: DrawMenu '%.30s' at %d,%d state=%d\n", szString ? szString : "(null)", x, y, state);
+	}
 	if (!m_pClientDE || !szString)
 		return;
 	if (state < 0 || state >= LGF_MAX_FONTS || !m_pLithFonts[state])

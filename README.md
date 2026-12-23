@@ -13,6 +13,10 @@ escolhe o jogo; cada jogo roda no seu próprio `.xex` e volta ao menu ao sair.
 **Estado:** em desenvolvimento, ainda não testado de ponta a ponta no console. Detalhes em
 [docs/STATUS.md](docs/STATUS.md).
 
+Atualização de 23/12/2026: [validação da v20 Debug](AVP2-VALIDACAO-V20.md) e
+[instruções para continuar em outro PC](docs/AVP2-MIGRACAO.md). A validação do painel verde e das cenas exatas de
+flicker ainda está pendente. O backup privado inclui arquivos necessários que não podem ser recuperados apenas com um clone.
+
 ## No console
 
 Na pasta do `default.xex`, os arquivos dos **seus próprios** jogos:

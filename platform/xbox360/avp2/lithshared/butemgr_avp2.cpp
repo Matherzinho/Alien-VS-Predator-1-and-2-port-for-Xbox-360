@@ -532,7 +532,29 @@ BUTE_GET(Dword, DWORD, pItem->data.dw, (DWORD)0)
 BUTE_GET(Byte, BYTE, pItem->data.byte, (BYTE)0)
 BUTE_GET(Bool, bool, pItem->data.b, false)
 BUTE_GET(Float, float, pItem->data.f, -FLT_MAX)
-BUTE_GET(Double, double, pItem->data.d, -DBL_MAX)
+// Character attributes often use integer literals for real-valued fields.
+// Never narrow the old -DBL_MAX error sentinel into an infinite physics input.
+double CButeMgr::GetDouble(const char *tag, const char *attr, double fallback)
+{
+	CSymTabItem *item = FindSymTabItem(tag, attr);
+	m_bSuccess = true;
+	if (item) {
+		switch (item->SymType) {
+		case DoubleType: return item->data.d;
+		case FloatType: return item->data.f;
+		case IntType: return item->data.i;
+		case DwordType: return item->data.dw;
+		case ByteType: return item->data.byte;
+		default: DisplayMessage("Type mismatch - [%s]:%s", tag, attr);
+		}
+	}
+	m_bSuccess = false;
+	return fallback;
+}
+double CButeMgr::GetDouble(const char *tag, const char *attr)
+{
+	return GetDouble(tag, attr, 0.0);
+}
 
 #define BUTE_SET(T, Arg)                                                                                     \
 	void CButeMgr::Set##T(const char *szTagName, const char *szAttName, Arg val)                            \

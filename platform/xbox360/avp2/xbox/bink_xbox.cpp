@@ -8,6 +8,7 @@
 #include "dsys_interface.h"
 #include <ddraw.h>
 #include "bink_ff.h"
+#include <stdio.h>
 
 namespace
 {
@@ -103,6 +104,7 @@ LTRESULT BinkVideoInst::Init(const char *pFilename, uint32 flags, LTBOOL bTextur
 	char path[MAX_PATH];
 	to_posix(pFilename, path, sizeof path);
 	BinkFF *ff = binkff_open(path, 1);
+	fprintf(stderr, "avp2: bink abrir '%s' -> %s\n", path, ff ? "ok" : "falhou");
 	if (!ff)
 		RETURN_ERROR_PARAM(1, BinkVideoInst::Init, LT_MISSINGFILE, "BinkOpen failed");
 	XBink *b = new XBink;
@@ -119,6 +121,7 @@ LTRESULT BinkVideoInst::Init(const char *pFilename, uint32 flags, LTBOOL bTextur
 	m_bTexture = bTexture;
 	m_Flags = flags;
 	dsi_ConsolePrint("Bink: %s %ux%u, %u frames, %.2f fps", pFilename, w, h, frames, b->fps);
+	fprintf(stderr, "avp2: bink %ux%u, %u quadros, %.2f fps\n", (unsigned)w, (unsigned)h, (unsigned)frames, b->fps);
 	return LT_OK;
 }
 
@@ -210,54 +213,62 @@ LTRESULT BinkVideoInst::UpdateOnScreen()
 {
 	LPDIRECTDRAWSURFACE7 pBack = (LPDIRECTDRAWSURFACE7)g_Render.GetHook((char *)"BACKBUFFER");
 	if (!pBack)
+		fprintf(stderr, "avp2: bink sem back buffer\n");
+	if (!pBack)
 		RETURN_ERROR_PARAM(2, BinkVideoInst::UpdateOnScreen, LT_NOTINITIALIZED, "GetHook(BACKBUFFER) failed");
 
 	// Decode every frame that is due (skipping pictures when the game runs slower than the movie).
 	XBink *b = X(m_bnk);
-	const double elapsed = (timeGetTime() - b->start) / 1000.0;
-	uint32 due = (uint32)(elapsed * b->fps);
+	// Ate o primeiro quadro ficar pronto o relogio (e o som) espera.
+	uint32 due = b->decoded ? (uint32)((timeGetTime() - b->start) / 1000.0 * b->fps) : 0;
 	if (due >= m_bnk->Frames)
 		due = m_bnk->Frames - 1;
-	while (!b->eof && (!b->decoded || m_bnk->FrameNum < due))
+	uint32_t num = 0;
+	const uint32_t *pic = binkff_show(b->ff, due, &num);
+	if (pic)
 	{
 		DDSURFACEDESC2 ddsd;
 		memset(&ddsd, 0, sizeof ddsd);
 		ddsd.dwSize = sizeof ddsd;
-		if (m_pSurface->Lock(LTNULL, &ddsd, DDLOCK_WAIT | DDLOCK_WRITEONLY, LTNULL) != DD_OK)
-			break;
-		int ok = binkff_next_frame(b->ff, (uint32_t *)ddsd.lpSurface, ddsd.lPitch);
-		m_pSurface->Unlock(LTNULL);
-		if (!ok)
+		if (m_pSurface->Lock(LTNULL, &ddsd, DDLOCK_WAIT | DDLOCK_WRITEONLY, LTNULL) == DD_OK)
 		{
-			b->eof = true;
-			break;
+			for (uint32 y = 0; y < m_bnk->Height; y++)
+				memcpy((char *)ddsd.lpSurface + y * ddsd.lPitch, pic + y * m_bnk->Width, m_bnk->Width * 4);
+			m_pSurface->Unlock(LTNULL);
 		}
-		if (b->decoded)
-			m_bnk->FrameNum++;
-		b->decoded = true;
+		binkff_release(b->ff);
+		m_bnk->FrameNum = num;
+		if (!b->decoded)
+		{
+			b->decoded = true;
+			b->start = timeGetTime();
+			binkff_play_audio(b->ff);
+		}
+	}
+	else if (binkff_finished(b->ff) && !b->eof)
+	{
+		fprintf(stderr, "avp2: bink fim no quadro %u de %u (%u ms, %u pulados)\n", (unsigned)m_bnk->FrameNum,
+			(unsigned)m_bnk->Frames, (unsigned)(timeGetTime() - b->start), (unsigned)binkff_skipped(b->ff));
+		b->eof = true;
 	}
 
-	RECT src = { 0, 0, (LONG)m_bnk->Width, (LONG)m_bnk->Height };
+	// avp360: tela cheia 16:9 sem barras e sem distorcer: o filme cobre a tela toda mantendo a proporcao e o que sobra
+	// (em cima e embaixo, num filme 4:3) e cortado da origem.
 	const LONG sw = g_Render.m_Width, sh = g_Render.m_Height;
-	RECT dst;
-	if (m_Flags & PLAYBACK_FULLSCREEN)
+	const double vw = m_bnk->Width, vh = m_bnk->Height;
+	RECT src = { 0, 0, (LONG)m_bnk->Width, (LONG)m_bnk->Height };
+	RECT dst = { 0, 0, sw, sh };
+	if ((double)sw / sh > vw / vh)
 	{
-		// The whole screen height, keeping the movie's proportions.
-		LONG w = (LONG)((double)sh * m_bnk->Width / m_bnk->Height);
-		if (w > sw)
-			w = sw;
-		LONG h = (LONG)((double)w * m_bnk->Height / m_bnk->Width);
-		dst.left = (sw - w) / 2;
-		dst.top = (sh - h) / 2;
-		dst.right = dst.left + w;
-		dst.bottom = dst.top + h;
+		LONG ch = (LONG)(vw * sh / sw + 0.5);	// altura de origem que cabe na proporcao da tela
+		src.top = (LONG)((vh - ch) / 2);
+		src.bottom = src.top + ch;
 	}
 	else
 	{
-		dst.left = (sw - (LONG)m_bnk->Width) / 2;
-		dst.top = (sh - (LONG)m_bnk->Height) / 2;
-		dst.right = dst.left + m_bnk->Width;
-		dst.bottom = dst.top + m_bnk->Height;
+		LONG cw = (LONG)(vh * sw / sh + 0.5);
+		src.left = (LONG)((vw - cw) / 2);
+		src.right = src.left + cw;
 	}
 	pBack->Blt(&dst, m_pSurface, &src, DDBLT_WAIT, LTNULL);
 	return LT_OK;

@@ -18,6 +18,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 #include <dirent.h>
+#include "xfcache.h"
 // xsdk/xam.h (nao incluido: o kernel.h do xsdk tem tipos com os mesmos nomes do windows.h).
 extern "C" int xsdk_launch(const char *path, const void *data, size_t size_bytes);
 
@@ -58,18 +59,127 @@ extern "C" void _ftime(struct _timeb *tb)
 
 extern "C" void OutputDebugString(LPCSTR s) { fputs(s ? s : "", stderr); }
 extern "C" void DebugBreak(void) { fputs("avp2: DebugBreak\n", stderr); }
+extern "C" void avp360_message_box(const char *title, const char *text);
 extern "C" int MessageBox(HWND, LPCSTR text, LPCSTR caption, UINT)
 {
-	fprintf(stderr, "[%s] %s\n", caption ? caption : "", text ? text : "");
+	avp360_message_box(caption, text);	// xmsg.c
 	return IDOK;
 }
 extern "C" UINT SetErrorMode(UINT) { return 0; }
-extern "C" DWORD FormatMessage(DWORD, LPCVOID, DWORD id, DWORD, LPSTR buf, DWORD size, va_list *)
+// FORMAT_MESSAGE_FROM_STRING (+ ALLOCATE_BUFFER, 0x100): usado pelo str_FormatString do motor com o texto de LoadString.
+// Substitui %1..%9 (e %1!fmt!) pelos argumentos do va_list, na ordem; %n = quebra de linha, %% = %, %0 = fim.
+extern "C" DWORD FormatMessage(DWORD flags, LPCVOID src, DWORD id, DWORD, LPSTR buf, DWORD size, va_list *marker)
 {
-	if (!buf || !size)
+	if (!buf || !(flags & 0x400) || !src)
+	{
+		if (buf && size)
+			snprintf(buf, size, "erro %lu", (unsigned long)id);
+		return buf ? (DWORD)strlen(buf) : 0;
+	}
+	const char *s = (const char *)src;
+	// 1a passada: tipo de cada indice (s, d/u/x/c ou f), pelo %n!fmt!; sem formato = string.
+	char kind[10] = { 0 };
+	int maxIdx = 0;
+	for (const char *p = s; *p; p++)
+	{
+		if (*p != '%' || p[1] < '1' || p[1] > '9')
+			continue;
+		int n = p[1] - '0';
+		char k = 's';
+		if (p[2] == '!')
+		{
+			const char *q = p + 3;
+			while (*q && *q != '!')
+			{
+				if (strchr("diuxXcCsSfeEgG", *q))
+					k = *q;
+				q++;
+			}
+		}
+		kind[n] = k;
+		if (n > maxIdx)
+			maxIdx = n;
+	}
+	union Arg { long i; double d; const char *s; } args[10];
+	memset(args, 0, sizeof args);
+	if (marker)
+	{
+		va_list ap;
+		va_copy(ap, *marker);
+		for (int n = 1; n <= maxIdx; n++)
+		{
+			char k = kind[n] ? kind[n] : 's';
+			if (k == 's' || k == 'S')
+				args[n].s = va_arg(ap, const char *);
+			else if (strchr("fFeEgG", k))
+				args[n].d = va_arg(ap, double);
+			else
+				args[n].i = va_arg(ap, int);
+		}
+		va_end(ap);
+	}
+	size_t cap = strlen(s) * 2 + 1;
+	for (int n = 1; n <= maxIdx; n++)
+		if ((kind[n] == 's' || !kind[n]) && args[n].s)
+			cap += strlen(args[n].s) * 4;
+	cap += 64 * (size_t)(maxIdx + 1) + 256;
+	char *out = (char *)malloc(cap);
+	if (!out)
 		return 0;
-	snprintf(buf, size, "erro %lu", (unsigned long)id);
-	return (DWORD)strlen(buf);
+	size_t o = 0;
+	for (const char *p = s; *p && o + 64 < cap;)
+	{
+		if (*p != '%')
+		{
+			out[o++] = *p++;
+			continue;
+		}
+		char c = p[1];
+		if (c >= '1' && c <= '9')
+		{
+			int n = c - '0';
+			p += 2;
+			char fmt[32] = "%s";
+			if (*p == '!')
+			{
+				const char *q = ++p;
+				size_t fl = 0;
+				fmt[fl++] = '%';
+				while (*q && *q != '!' && fl < 30)
+					fmt[fl++] = *q++;
+				fmt[fl] = 0;
+				p = *q ? q + 1 : q;
+			}
+			char k = kind[n] ? kind[n] : 's';
+			int w;
+			if (k == 's' || k == 'S')
+				w = snprintf(out + o, cap - o, fmt, args[n].s ? args[n].s : "");
+			else if (strchr("fFeEgG", k))
+				w = snprintf(out + o, cap - o, fmt, args[n].d);
+			else
+				w = snprintf(out + o, cap - o, fmt, (int)args[n].i);
+			if (w > 0)
+				o += (size_t)w;
+		}
+		else if (c == 'n')
+		{
+			out[o++] = '\r';
+			out[o++] = '\n';
+			p += 2;
+		}
+		else if (c == '0')
+			break;
+		else if (c == '%')
+		{
+			out[o++] = '%';
+			p += 2;
+		}
+		else
+			out[o++] = *p++;
+	}
+	out[o] = 0;
+	*(char **)buf = out;
+	return (DWORD)o;
 }
 extern "C" HANDLE LocalFree(HANDLE h) { free(h); return NULL; }
 extern "C" HANDLE GetProcessHeap(void) { return (HANDLE)1; }
@@ -93,7 +203,14 @@ struct XHandle
 
 struct XFile : XHandle
 {
-	FILE *fp;
+	FILE *fp;	// NULL: .rez pelo cache de blocos (xfcache.h)
+	int cache;
+	DWORD pos;
+	// Janela propria do handle: os modelos e mundos sao lidos de 1 a 4 bytes por vez (milhoes de leituras num loading),
+	// e cada ida ao cache de blocos paga uma trava.
+	enum { WINDOW = 4096 };
+	DWORD winPos, winLen;
+	BYTE *window;
 };
 
 struct XEvent : XHandle
@@ -361,8 +478,10 @@ extern "C" HANDLE CreateFile(LPCSTR name, DWORD access, DWORD, LPSECURITY_ATTRIB
 		else
 			mode = "w+b";
 	}
-	FILE *fp = fopen(path, mode);
-	if (!fp)
+	const size_t len = strlen(path);
+	const int cache = !(access & GENERIC_WRITE) && len > 4 && strcasecmp(path + len - 4, ".rez") == 0 ? xfc_open(path) : -1;
+	FILE *fp = cache >= 0 ? NULL : fopen(path, mode);
+	if (!fp && cache < 0)
 	{
 		g_LastError = 2;	// ERROR_FILE_NOT_FOUND
 		return INVALID_HANDLE_VALUE;
@@ -370,6 +489,12 @@ extern "C" HANDLE CreateFile(LPCSTR name, DWORD access, DWORD, LPSECURITY_ATTRIB
 	XFile *f = new XFile;
 	f->kind = XH_FILE;
 	f->fp = fp;
+	f->cache = cache;
+	f->pos = 0;
+	f->winPos = f->winLen = 0;
+	f->window = fp ? NULL : (BYTE *)malloc(XFile::WINDOW);
+	if (fp)
+		setvbuf(fp, NULL, _IOFBF, 16 * 1024);	// o padrao do newlib aqui e 1 KB
 	return f;
 }
 
@@ -378,7 +503,22 @@ extern "C" BOOL ReadFile(HANDLE h, LPVOID buf, DWORD n, LPDWORD got, void *)
 	XFile *f = (XFile *)h;
 	if (!f || f == INVALID_HANDLE_VALUE || f->kind != XH_FILE)
 		return FALSE;
-	size_t r = fread(buf, 1, n, f->fp);
+	if (!f->fp && n <= 1024 && f->window)
+	{
+		if (f->pos < f->winPos || f->pos + n > f->winPos + f->winLen)
+		{
+			f->winPos = f->pos;
+			f->winLen = xfc_read(f->cache, f->pos, f->window, XFile::WINDOW);
+		}
+		const DWORD have = f->winPos + f->winLen - f->pos, part = n < have ? n : have;
+		memcpy(buf, f->window + (f->pos - f->winPos), part);
+		f->pos += part;
+		if (got)
+			*got = part;
+		return TRUE;
+	}
+	size_t r = f->fp ? fread(buf, 1, n, f->fp) : xfc_read(f->cache, f->pos, buf, n);
+	f->pos += (DWORD)r;
 	if (got)
 		*got = (DWORD)r;
 	return TRUE;
@@ -388,6 +528,8 @@ extern "C" BOOL WriteFile(HANDLE h, LPCVOID buf, DWORD n, LPDWORD put, void *)
 {
 	XFile *f = (XFile *)h;
 	if (!f || f == INVALID_HANDLE_VALUE || f->kind != XH_FILE)
+		return FALSE;
+	if (!f->fp)
 		return FALSE;
 	size_t w = fwrite(buf, 1, n, f->fp);
 	if (put)
@@ -400,6 +542,14 @@ extern "C" DWORD SetFilePointer(HANDLE h, LONG dist, PLONG, DWORD method)
 	XFile *f = (XFile *)h;
 	if (!f || f == INVALID_HANDLE_VALUE || f->kind != XH_FILE)
 		return (DWORD)-1;
+	if (!f->fp)
+	{
+		const int64_t to = (method == FILE_CURRENT ? (int64_t)f->pos : method == FILE_END ? (int64_t)xfc_size(f->cache) : 0)
+			+ (method == FILE_CURRENT || method == FILE_END ? (int64_t)dist : (int64_t)(DWORD)dist);
+		if (to < 0)
+			return (DWORD)-1;
+		return f->pos = (DWORD)to;
+	}
 	int whence = method == FILE_CURRENT ? SEEK_CUR : method == FILE_END ? SEEK_END : SEEK_SET;
 	if (fseek(f->fp, dist, whence) != 0)
 		return (DWORD)-1;
@@ -413,6 +563,8 @@ extern "C" DWORD GetFileSize(HANDLE h, LPDWORD high)
 		*high = 0;
 	if (!f || f == INVALID_HANDLE_VALUE || f->kind != XH_FILE)
 		return INVALID_FILE_SIZE;
+	if (!f->fp)
+		return xfc_size(f->cache);
 	long cur = ftell(f->fp);
 	fseek(f->fp, 0, SEEK_END);
 	long size = ftell(f->fp);
@@ -427,7 +579,11 @@ extern "C" BOOL CloseHandle(HANDLE h)
 		return FALSE;
 	if (x->kind == XH_FILE)
 	{
-		fclose(((XFile *)x)->fp);
+		if (((XFile *)x)->fp)
+			fclose(((XFile *)x)->fp);
+		else
+			xfc_close(((XFile *)x)->cache);
+		free(((XFile *)x)->window);
 		delete (XFile *)x;
 	}
 	else if (x->kind == XH_EVENT)
@@ -500,10 +656,29 @@ extern "C" BOOL SetCurrentDirectory(LPCSTR dir)
 // O temp do LithTech recebe as copias de object.lto/cshell.dll tiradas do .rez (que o LoadLibrary daqui ignora).
 extern "C" DWORD GetTempPath(DWORD size, LPSTR buf)
 {
-	static const char kTemp[] = "cache:\\";
-	if (buf && size > sizeof kTemp)
-		strcpy(buf, kTemp);
-	return sizeof kTemp - 1;
+	// No console a unidade cache: nao vem montada (so o Xenia a tem): testa a escrita e cai para game:\temp\, ao lado do
+	// .xex. Sem isso a copia do cshell.dll falhava e o ClientMgr::Init dava 0x4C.
+	static const char *s_temp;
+	if (!s_temp)
+	{
+		FILE *fp = fopen("cache:/avp2.tmp", "wb");
+		if (fp)
+		{
+			fclose(fp);
+			remove("cache:/avp2.tmp");
+			s_temp = "cache:\\";
+		}
+		else
+		{
+			mkdir("game:/temp", 0777);
+			s_temp = "game:\\temp\\";
+		}
+		fprintf(stderr, "avp2: pasta temporaria %s\n", s_temp);
+	}
+	DWORD len = (DWORD)strlen(s_temp);
+	if (buf && size > len)
+		strcpy(buf, s_temp);
+	return len;
 }
 extern "C" UINT GetTempFileName(LPCSTR dir, LPCSTR prefix, UINT unique, LPSTR out)
 {
@@ -610,7 +785,12 @@ static BOOL ini_read_all(const char *file, char **out)
 	fseek(fp, 0, SEEK_END);
 	long n = ftell(fp);
 	fseek(fp, 0, SEEK_SET);
-	*out = (char *)malloc((size_t)n + 1);
+	*out = n >= 0 ? (char *)malloc((size_t)n + 1) : NULL;
+	if (!*out)
+	{
+		fclose(fp);
+		return FALSE;
+	}
 	n = (long)fread(*out, 1, (size_t)n, fp);
 	(*out)[n] = 0;
 	fclose(fp);
@@ -704,7 +884,12 @@ extern "C" BOOL WritePrivateProfileString(LPCSTR section, LPCSTR key, LPCSTR val
 		text = strdup("");
 	char path[MAX_PATH];
 	to_posix(file, path, sizeof path);
-	FILE *fp = fopen(path, "wb");
+	if (!text)
+		return FALSE;
+	// Escreve ao lado e troca no fim: desligar o console no meio da gravacao nao apaga a lista de jogos salvos.
+	char temp[MAX_PATH + 8];
+	snprintf(temp, sizeof temp, "%s.tmp", path);
+	FILE *fp = fopen(temp, "wb");
 	if (!fp)
 	{
 		free(text);
@@ -736,8 +921,15 @@ extern "C" BOOL WritePrivateProfileString(LPCSTR section, LPCSTR key, LPCSTR val
 	{
 		fputs(text, fp);
 	}
-	fclose(fp);
+	BOOL ok = !ferror(fp);
+	if (fclose(fp) != 0)
+		ok = FALSE;
 	free(text);
+	if (!ok || rename(temp, path) != 0)
+	{
+		remove(temp);
+		return FALSE;
+	}
 	return TRUE;
 }
 
@@ -837,6 +1029,22 @@ extern "C" HMODULE LoadLibrary(LPCSTR name)
 		fp = fopen(base, "rb");
 	if (!fp)
 	{
+		// Os dados do AvP 2 ficam em game:\avp2\.
+		char alt[MAX_PATH];
+		snprintf(alt, sizeof alt, "game:\\avp2\\%s", base);
+		fp = fopen(alt, "rb");
+	}
+	if (!fp)
+	{
+		fprintf(stderr, "avp2: nao achei %s (coloque em game:\\avp2\\)\n", base);
+		if (strcasecmp(base, "ltmsg.dll") == 0 || strcasecmp(base, "cres.dll") == 0 || strcasecmp(base, "sres.dll") == 0)
+		{
+			// So guardam textos de erro/mensagens: sem eles o jogo roda, so com os textos em branco.
+			m->image = NULL;
+			m->size = 0;
+			m->exports = NULL;
+			return (HMODULE)m;
+		}
 		delete m;
 		g_LastError = 126;	// ERROR_MOD_NOT_FOUND
 		return NULL;
@@ -892,7 +1100,8 @@ struct PEView
 
 static BOOL pe_open(XModule *m, PEView *v)
 {
-	if (!m || m->kind != XH_MODULE || !m->image || m->size < 0x40)
+	// O jogo usa (HINSTANCE)1 como "instancia do exe": nao e um XModule, nao pode ser desreferenciado.
+	if ((uintptr_t)m < 0x10000 || m->kind != XH_MODULE || !m->image || m->size < 0x40)
 		return FALSE;
 	const unsigned char *img = m->image;
 	uint32_t pe = le32(img + 0x3C);
@@ -1018,6 +1227,63 @@ extern "C" HGLOBAL LoadResource(HMODULE, HRSRC r) { return (HGLOBAL)r; }
 extern "C" LPVOID LockResource(HGLOBAL r) { return r ? (LPVOID)((XResource *)r)->data : NULL; }
 extern "C" DWORD SizeofResource(HMODULE, HRSRC r) { return r ? ((XResource *)r)->size : 0; }
 
+// Textos do menu que falam de teclado e mouse: aqui o jogo e jogado no controle. A troca e pelo texto original, entao um
+// CRES.DLL traduzido continua como veio.
+extern "C" const char *avp360_button(int);
+extern "C" int avp360_option(int,int);
+static void pad_replace(char *buf,int size,const char *from,const char *to)
+{
+ if(size<=0 || !*from)return;
+ char *at=buf;
+ while((at=strstr(at,from))!=NULL){
+  char tail[4096];snprintf(tail,sizeof tail,"%s",at+strlen(from));
+  int room=size-(int)(at-buf);if(room<=0)return;
+  snprintf(at,room,"%s%s",to,tail);
+  int advance=(int)strlen(to);if(advance>=room)return;
+  at+=advance;
+ }
+}
+static void pad_text(char *buf, int size)
+{
+ if(strstr(buf,"This is an AVP2 training message.")){
+  snprintf(buf,size,"Training messages give gameplay tips. You can disable them in Options > Game. Hold Back to view Objectives. Messages disappear after twenty seconds. Press Back + Y to dismiss this message.");
+  return;
+ }
+ pad_replace(buf,size,"(default TAB)","(hold Back)");
+ pad_replace(buf,size,"(default 1 and 2)","(LB / RB)");
+ pad_replace(buf,size,"pressing ESC or SPACEBAR","pressing Back + Y");
+ pad_replace(buf,size,"arrow keys","D-pad");
+	// Training resources contain PC defaults. Resolve them against the live layout.
+	static const struct {const char *text;int command;} keys[]={
+	 {"BACKSPACE",74},{"LEFT CTRL",8},{"RIGHT MOUSE",15},{"SPACEBAR",9},{"G",41},{"LEFT SHIFT",26},{"E",27},{"V",51},{"H",42},{"T",24},{"Z",19},{"Q",18},{"C",48},{"F",49}};
+	for(unsigned i=0;i<sizeof keys/sizeof keys[0];i++){
+	 char token[64];snprintf(token,sizeof token,"(default %s)",keys[i].text);
+	 char button[96];snprintf(button,sizeof button,"(%s)",avp360_button(keys[i].command));
+	 pad_replace(buf,size,token,button);
+	}
+	const int lang=avp360_option(-1,-1);
+	static const char *const menus[][3]={
+	 {"Options","Opcoes","Opciones"},{"Game","Jogo","Juego"},{"Display","Video","Pantalla"},
+	 {"Sound","Som","Sonido"},{"Credits","Creditos","Creditos"},{"Back","Voltar","Volver"},
+	 {"Resume game","Continuar jogo","Continuar juego"},{"New game","Novo jogo","Nueva partida"},
+	 {"Load game","Carregar jogo","Cargar partida"},{"Save game","Salvar jogo","Guardar partida"},
+	 {"Quit","Sair","Salir"},{"Single player","Um jogador","Un jugador"}};
+	if(lang>0)for(unsigned i=0;i<sizeof menus/sizeof menus[0];i++)
+	 if(!stricmp(buf,menus[i][0])){snprintf(buf,size,"%s",menus[i][lang]);return;}
+	static const char *const map[][2] = {
+		{ "Mouse sensitivity", "Look sensitivity" }, { "Set sensitivity of the mouse.", "Set how fast the right stick aims." },
+		{ "Invert y axis", "Invert look" }, { "Toggle inversion of the mouse.", "Push up to look down." },
+		{ "Quick load (F9):", "Quick load:" }, { "Quick save (F6)", "Quick save" },
+		{ "Configure your controls.", "Controller settings and layout." },
+	};
+	for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
+		if (strcmp(buf, map[i][0]) == 0)
+		{
+			snprintf(buf, size, "%s", map[i][1]);
+			return;
+		}
+}
+
 // Tabelas de strings: o bloco (id/16)+1 tem 16 strings UTF-16 com prefixo de tamanho. Os textos do AvP2 sao
 // Latin-1; caracteres fora dele viram '?'.
 extern "C" int LoadString(HINSTANCE h, UINT id, LPSTR buf, int size)
@@ -1028,8 +1294,14 @@ extern "C" int LoadString(HINSTANCE h, UINT id, LPSTR buf, int size)
 	PEView v;
 	const unsigned char *data;
 	uint32_t dataSize;
-	if (!pe_open((XModule *)h, &v) || !pe_find(&v, RT_STRING, MAKEINTRESOURCE((id >> 4) + 1), &data, &dataSize))
+	bool opened = pe_open((XModule *)h, &v);
+	if (!opened || !pe_find(&v, RT_STRING, MAKEINTRESOURCE((id >> 4) + 1), &data, &dataSize))
+	{
+		static int s_n;
+		if (s_n++ < 12)
+			fprintf(stderr, "avp2: LoadString(h=%p id=%u) falhou (pe_open=%d)\n", (void *)h, id, (int)opened);
 		return 0;
+	}
 	const unsigned char *p = data, *end = data + dataSize;
 	for (UINT i = 0; i < (id & 15) && p + 2 <= end; i++)
 		p += 2 + 2 * le16(p);
@@ -1044,6 +1316,13 @@ extern "C" int LoadString(HINSTANCE h, UINT id, LPSTR buf, int size)
 		buf[n] = (char)(c < 256 ? c : '?');
 	}
 	buf[n] = 0;
+	pad_text(buf, size);
+	n = (int)strlen(buf);
+	{
+		static int s_ok;
+		if (s_ok++ < 12)
+			fprintf(stderr, "avp2: LoadString(h=%p id=%u) = '%.40s'\n", (void *)h, id, buf);
+	}
 	return n;
 }
 
@@ -1133,7 +1412,8 @@ extern "C" BOOL DeleteObject(HGDIOBJ) { return TRUE; }
 extern "C" BOOL ClipCursor(const RECT *) { return TRUE; }
 extern "C" BOOL ShowCursor(BOOL show) { return show ? 0 : -1; }
 extern "C" HCURSOR SetCursor(HCURSOR) { return NULL; }
-extern "C" HANDLE LoadImage(HINSTANCE, LPCSTR, UINT, int, int, UINT) { return NULL; }
+// O console nao tem cursor de mouse: devolve um handle fictício para o jogo achar que carregou (ele so o repassa ao SetCursor).
+extern "C" HANDLE LoadImage(HINSTANCE, LPCSTR, UINT, int, int, UINT) { static int s_dummyCursor; return (HANDLE)&s_dummyCursor; }
 extern "C" BOOL SetCursorPos(int, int) { return TRUE; }
 extern "C" BOOL GetCursorPos(LPPOINT p)
 {

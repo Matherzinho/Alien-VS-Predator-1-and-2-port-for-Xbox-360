@@ -5,7 +5,19 @@
 #include <xsdk/audio.h>
 #include <xsdk/kernel.h>
 #include <xsdk/log.h>
+#include <xsdk/thread.h>
 #include "xaudio.h"
+
+/* No 360 uma thread nova roda no mesmo nucleo de quem a criou ate ser movida (GUIDE.md do xsdk). O jogo fica na 0;
+ * audio e musica na 2, filmes na 4, leitura de musica do disco na 5. */
+void xthread_move(unsigned hardware_thread)
+{
+	NTSTATUS st = xsdk_thread_move(hardware_thread);
+	if (!NT_SUCCESS(st))
+		xsdk_log_write("avp2: thread para o nucleo %u falhou: 0x%08X", hardware_thread, (unsigned)st);
+}
+
+void xthread_sleep(unsigned ms) { xsdk_thread_sleep(ms); }
 
 static XAudioMixFn g_mix;
 static void *g_user;
@@ -14,6 +26,7 @@ static void *feeder(void *unused)
 {
 	(void)unused;
 	float left[XAUDIO_FRAME], right[XAUDIO_FRAME];
+	xthread_move(2);
 	for (;;) {
 		float *frame = NULL;
 		NTSTATUS st = xsdk_audio_next_frame(1000, &frame);
